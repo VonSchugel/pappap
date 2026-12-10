@@ -76,14 +76,19 @@ import org.threeten.bp.*
             }
         }
         Heading("Preferences")
+        Action("Customize Today"){dialog="display"}
         Action("Beach pin and swim window"){dialog="coast"}
         Action("Local time zone"){dialog="zone"}
+        Heading("API connections")
+        Action("Open-Meteo forecast"){dialog="forecast"}
         Action("Newsletter sources and topics"){dialog="newsletter"}
         Action("Server connection"){dialog="connect"}
         Caption(b.get("meta","","sync","No server sync yet.") + if(b.get("meta","","pending").isNotEmpty())"\nPreference changes waiting to sync." else "")
         if(b.rows("event").isNotEmpty()){Heading("Bookmarked events");b.rows("event").forEach { EventCard(b,today(p),JSONObject(it.body),JSONObject(it.body).optString("url").isBlank()) }}
     }
     when(dialog){
+        "display"->DisplaySettings(b){dialog=""}
+        "forecast"->Sheet("Open-Meteo forecast",{dialog=""}){ForecastConnection(b)}
         "newsletter"->NewsSettings(b){dialog=""}
         "recurring"->ActivityEditor(b,null){dialog=""}
         "reminder"->{

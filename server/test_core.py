@@ -87,6 +87,19 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.store.day(D)[0]["summary"],"cached")
 
 class Coast(unittest.TestCase):
+    def test_hourly_chart_preserves_local_times_and_missing_readings(self):
+        raw = {"hourly": {"time": [D+"T06:00", D+"T07:00"],
+                          "temperature_2m": [0, None], "precipitation_probability": [0, 42]}}
+        def read(url, params=None):
+            if url == s.WEATHER:
+                return raw
+            return {}
+        report = s.weather(D, prefs(), read)
+        self.assertEqual(report["hourly"], raw["hourly"])
+        self.assertTrue(any(b["title"] == "Hourly forecast" for b in report["blocks"]))
+        raw["hourly"]["temperature_2m"] = [0]
+        self.assertEqual(s.weather(D, prefs(), read)["hourly"]["temperature_2m"], [0, None])
+
     def test_closure_overrides_model_failure(self):
         record={"kind":"closure","from":D,"through":D,"issued":D,"text":"Beach closed","source":"https://example.org/notice","lat":33.71078,"lon":-7.36798,"radiusDegrees":.01}
         with patch.object(s,"catalog",return_value=[record]),patch.object(s,"station_extrema",return_value=[]):

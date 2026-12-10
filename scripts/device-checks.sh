@@ -58,6 +58,9 @@ adb shell cmd uimode night no
 adb shell settings put system font_scale 1.0
 adb shell am force-stop "$package"
 run_case scheduleAndHourlyDisclosure
+run_case forecastInputCoverage
+run_case stepBetweenAgendaItems
+run_case customizeAndReadCachedForecast
 run_case writeOffline
 adb shell am force-stop "$package"
 run_case readAfterForceStop

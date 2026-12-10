@@ -65,7 +65,8 @@ def forecast(day, p, marine=False, beach=False, read=fetch):
         args["daily"] = "sunrise,sunset"
     raw = read(MARINE if marine else WEATHER, args)
     h = raw["hourly"]
-    rows = [{k: v[i] for k,v in h.items()} for i,t in enumerate(h["time"]) if t.startswith(day)]
+    rows = [{k: v[i] if i < len(v) else None for k,v in h.items() if isinstance(v,list)}
+            for i,t in enumerate(h["time"]) if isinstance(t,str) and t.startswith(day+"T")]
     if not rows or not any(isinstance(n,(int,float)) for row in rows for n in row.values()):
         raise ValueError("No forecast values for selected date")
     return raw, rows
@@ -121,7 +122,10 @@ def weather(day, p, read=fetch):
     daylight = [next(iter(daily.get(key) or []), None) for key in ("sunrise","sunset")]
     if not all(daylight):
         gaps.append("Daylight times incomplete")
-    return dict(summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
+    # Keep numeric measurements alongside the established, human-readable report.
+    series = {key: [row.get(key) for row in rows]
+              for key in ("time", "temperature_2m", "precipitation_probability")}
+    return dict(hourly=series,summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
 
 def swim(day, p, read=fetch):
     evidence = notices(day,p)

@@ -2,7 +2,13 @@
 
 Marqicci is a single-user native Android daybook for Mohammedia. Today, Schedule, Tech Brief and Journal share a local calendar date. The first launch creates one labeled example day. Select **Continue journal**, type a paragraph, and wait for **Saved on this device**. Use the date button to reopen an earlier page. Journal drafts, observations, bookmarks, passages and essays live in Room on the phone.
 
-## Reading and writing in version 0.3.1
+## Today in version 0.4.0
+
+The date header plots scheduled items by local hour. A white line marks the current time on today's page. Use the arrows to follow the day one activity at a time, then tap the selected activity to open it. The journal button fills one segment for each section with writing. Open the sliders beside the date to show or hide the hourly outlook and agenda chart, adjust summary density, and enable or disable chart motion.
+
+The hourly outlook pairs a temperature trace with rain probability at the selected hour. Step through the readings or play the sequence. Published reports and existing demo editions work offline. To get a forecast without a Marqicci server, enable **Schedule → API connections → Open-Meteo forecast**. The phone requests Mohammedia's public forecast for the displayed date and time zone, for today through six days ahead. Each successful download is cached by date and zone. Opening the panel refreshes data older than three hours. A failed refresh keeps the last successful reading and its timestamp. The direct connection uses the [Open-Meteo noncommercial API](https://open-meteo.com/en/pricing).
+
+## Navigating the daybook
 
 Today shows the next scheduled item in local time and offers unfinished work above the agenda. Tap an agenda row for the full report. On the weather page, expand **Hourly forecast** for the detailed readings. In Schedule, tap a recurring item to change it or check its next run.
 

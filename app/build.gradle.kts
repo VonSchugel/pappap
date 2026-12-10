@@ -11,8 +11,8 @@ android {
         applicationId = "ma.marqicci.daybook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
         manifestPlaceholders["appLabel"] = "Marqicci"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

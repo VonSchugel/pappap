@@ -97,6 +97,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
     val screenKey="$day/$tab/${detail.orEmpty()}"
     val snacks=remember { SnackbarHostState() }
     var message by remember { mutableStateOf("") }
+    var customize by rememberSaveable { mutableStateOf(false) }
     val connected=!b.connection.getString("url","").isNullOrBlank()
     var request by remember(day,connected){ mutableStateOf(0 to (null as String?)) }
     var busy by remember(day,connected){ mutableStateOf(false) }
@@ -123,7 +124,8 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
     val fatal by b.error.collectAsState()
     LaunchedEffect(message){if(message.isNotBlank()){snacks.showSnackbar(message,withDismissAction=true);message=""}}
     val typing=WindowInsets.ime.getBottom(LocalDensity.current)>0
-    CompositionLocalProvider(LocalPages provides pages){
+    val display=remember(pages){pages.filter { it.shelf=="display" }.associate { it.item to it.body.toBoolean() }}
+    CompositionLocalProvider(LocalPages provides pages, LocalDisplay provides display){
         Scaffold(modifier=Modifier.fillMaxSize().background(paper).statusBarsPadding(),
             contentWindowInsets=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom),
             containerColor=paper,snackbarHost={SnackbarHost(snacks)},bottomBar={
@@ -131,7 +133,8 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
             Column(Modifier.background(paper)){
                 if(tab==0 && detail==null)Button(onClick={tab=3},modifier=Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=4.dp),shape=RoundedCornerShape(13.dp)){
                     Mark(R.drawable.ic_pencil,Modifier.size(17.dp));Spacer(Modifier.width(9.dp));Text("Continue journal")
-                    Spacer(Modifier.weight(1f));Mark(R.drawable.ic_arrow,Modifier.size(17.dp))
+                    Spacer(Modifier.weight(1f));JournalMeter(b,day.toString(),MaterialTheme.colorScheme.onPrimary,Modifier.width(48.dp))
+                    Spacer(Modifier.width(10.dp));Mark(R.drawable.ic_arrow,Modifier.size(17.dp))
                 }
                 Rule()
                 NavigationBar(containerColor=panel,tonalElevation=0.dp){tabs.forEachIndexed { i,t->
@@ -147,9 +150,11 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)){
                         Text("Marqicci",color=ink,fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,fontSize=23.sp,lineHeight=26.sp)
-                        if(!connected) Text(if(b.reports(day.toString()).any { it.optBoolean("demo") }) "Demo day" else "Offline",
+                        if(!connected) Text(if(b.reports(day.toString()).any { it.optBoolean("demo") }) "Demo reports"
+                            else if(DisplayOption.Direct.enabled()) "On device" else "Offline",
                             color=muted,fontSize=11.sp,lineHeight=14.sp)
                     }
+                    if(tab==0 && detail==null)IconAction(R.drawable.ic_sliders,"Customize Today"){customize=true}
                     if(tab!=1)DateButton(day,{ dayOverride=if(it==current)null else it.toString();message="" })
                 }
                 Rule()
@@ -160,7 +165,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                         detail?.startsWith("activity-")==true->SessionScreen(b,day,detail!!,if(tab==3)"← Journal" else "← Agenda"){detail=null}
                         detail!=null->ReportScreen(b,day,detail!!,{detail=null},{sync(detail)})
                         tab==0->Today(b,day,{k->if(k=="tech")tab=2 else if(k=="journal")tab=3 else detail=k},{dayOverride=null},
-                            {old->dayOverride=old;tab=3},{old,id->dayOverride=old;detail=id})
+                            {old->dayOverride=old;tab=3},{old,id->dayOverride=old;detail=id},{customize=true})
                         tab==1->Schedule(b){message=it}
                         tab==2->Brief(b,day){sync("tech")}
                         else->Journal(b,day,{dayOverride=it.toString()},{detail=it}){message=it}
@@ -168,9 +173,10 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                 }}
             }
         }
+        if(customize)DisplaySettings(b){customize=false}
     }
 }
-@Composable fun Today(b:Book,d:LocalDate,open:(String)->Unit,reset:()->Unit,resume:(String)->Unit,resumeSession:(String,String)->Unit){
+@Composable fun Today(b:Book,d:LocalDate,open:(String)->Unit,reset:()->Unit,resume:(String)->Unit,resumeSession:(String,String)->Unit,customize:()->Unit){
     LocalPages.current
     val reports=b.reports(d.toString()).associateBy { it.getString("kind") };val p=b.prefs();val current=today(p)
     val sc=p.getJSONObject("schedule")
@@ -213,7 +219,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
     } else null
     var showOlder by rememberSaveable {mutableStateOf(false)}
     Screen {
-        DayHeader(d,sorted.size,next?.time,next?.title)
+        DayHeader(d,sorted,next,DisplayOption.DayPlot.enabled(),now.takeIf { d==current },DisplayOption.Motion.enabled(),open)
         if(d!=current)Action("Return to today",reset)
         if(unfinished.isNotEmpty() || previous!=null){
             Heading("Pick up unfinished work")
@@ -235,10 +241,23 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                 if(more>0)Action(if(showOlder)"Show fewer" else "Show $more more"){showOlder=!showOlder}
             }
         }
+        if(DisplayOption.Outlook.enabled())Outlook(b,d,reports["weather"],customize)
         Heading("Agenda")
         Column {
             if(sorted.isEmpty())Body("No scheduled items for this date. Your journal is open all day.")
-            sorted.forEach { a->AgendaLine(a){open(a.id)};Rule() }
+            sorted.forEach { a->
+                val report=reports[a.id]
+                val compact=if(DisplayOption.Compact.enabled() && report!=null) when(a.id){
+                    "weather" -> reportedHours(report,d).mapNotNull { it.celsius }.takeIf { it.isNotEmpty() }?.let {
+                        "Low "+Math.round(it.min())+"°C · High "+Math.round(it.max())+"°C"
+                    }
+                    "tech" -> report.optJSONArray("stories")?.let { if(it.length()==1)"1 story" else "${it.length()} stories" }
+                    "hacks" -> report.optJSONArray("events")?.let { if(it.length()==1)"1 event" else "${it.length()} events" }
+                    else -> null
+                } else null
+                AgendaLine(if(compact==null)a else a.copy(summary=compact)){open(a.id)}
+                Rule()
+            }
         }
     }
 }

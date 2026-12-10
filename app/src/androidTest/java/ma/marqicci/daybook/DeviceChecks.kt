@@ -183,6 +183,81 @@ class DeviceChecks {
 
     private fun reader()=ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
 
+    @Test fun customizeAndReadCachedForecast(){
+        val b=ctx.book
+        ui.waitUntil(10000){b.ready.value}
+        val day=today(b.prefs())
+        val zone=b.prefs().getString("zone")
+        val hourly=JSONObject("""{"time":["${day}T06:00","${day}T07:00"],"temperature_2m":[8,12],"precipitation_probability":[0,42]}""")
+        val cache=Page("forecast",day.toString(),zone,JSONObject().put("hourly",hourly).put("updated",Instant.now().toString()).toString())
+        val previous=b.rows("display")+b.rows("forecast",day.toString()).filter { it.item==zone }
+        try {
+            b.edit(puts=listOf(cache))
+            ui.onNodeWithContentDescription("Customize Today").performClick()
+            ui.onNodeWithText("Hourly forecast on Today").performScrollTo().performClick()
+            ui.onNodeWithText("Done").performClick()
+            ui.onNodeWithText("Hourly outlook").assertDoesNotExist()
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText("Hourly outlook").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Customize Today").performClick()
+            ui.onNodeWithText("Hourly forecast on Today").performScrollTo().performClick()
+            ui.onNodeWithText("Animate charts").performScrollTo().performClick()
+            ui.onNodeWithText("Connect to Open-Meteo").performScrollTo().performClick()
+            ui.onNodeWithText("Done").performClick()
+            ui.onNodeWithText("Play forecast").assertDoesNotExist()
+            if (ui.onNodeWithContentDescription("Previous hour").fetchSemanticsNode().config.contains(SemanticsProperties.Disabled))
+                ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
+            else {
+                ui.onNodeWithContentDescription("Previous hour").performScrollTo().performClick()
+                ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
+            }
+            ui.onNodeWithText("12°C").assertExists()
+            ui.onNodeWithText("Rain 42%").assertExists()
+            ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().performClick()
+            ui.waitUntil(20000){ui.onAllNodesWithText("Refresh failed. Showing the saved forecast.").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText("12°C").assertExists()
+            Assert.assertEquals(cache.body,b.get("forecast",day.toString(),zone))
+        } finally { b.edit(puts=previous,removals=b.rows("display")+cache);b.flush() }
+    }
+
+    @Test fun forecastInputCoverage(){
+        val day=LocalDate.parse("2026-12-10")
+        val data=JSONObject("""{"time":["bad","${day}T06:00","${day}T07:00","2026-12-11T09:00"],"temperature_2m":[8,null,-2,20],"precipitation_probability":[15,0,188,40]}""")
+        val hours=forecastHours(data,day)
+        Assert.assertEquals(listOf(null,-2.0),hours.map { it.celsius })
+        Assert.assertEquals(listOf(0,null),hours.map { it.rain })
+        val query=Uri.parse(OpenMeteo.url(day,"Africa/Casablanca").toString())
+        Assert.assertEquals("api.open-meteo.com",query.host)
+        Assert.assertEquals("Africa/Casablanca",query.getQueryParameter("timezone"))
+        Assert.assertEquals(day.toString(),query.getQueryParameter("start_date"))
+        Assert.assertEquals(day.toString(),query.getQueryParameter("end_date"))
+        val demo=org.json.JSONArray(ctx.assets.open("demo.json").bufferedReader().use { it.readText() }).getJSONObject(0)
+        Assert.assertEquals(24,reportedHours(demo,day).size)
+        Assert.assertEquals(8.0,reportedHours(demo,day).first().celsius!!,0.01)
+    }
+
+    @Test fun stepBetweenAgendaItems(){
+        val b=ctx.book
+        ui.waitUntil(10000){b.ready.value}
+        val date=today(b.prefs()).toString()
+        val items=listOf("01:01" to "First lab", "01:02" to "Second lab").map { (clock,title)->
+            Page("reminder",date,"qa-"+clock,JSONObject().put("time",clock).put("title",title).toString())
+        }
+        b.edit(puts=items)
+        try {
+            val previous=ui.onNodeWithContentDescription("Previous agenda item")
+            repeat(10){
+                if(!previous.fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)) previous.performClick()
+            }
+            ui.onNodeWithText("01:01 · First lab").assertExists()
+            ui.onNodeWithContentDescription("Next agenda item").performClick()
+            ui.onNodeWithText("01:02 · Second lab").performClick()
+            ui.onNodeWithText("Second lab").assertExists()
+            ui.onNodeWithText("Agenda").performClick()
+            ui.onNodeWithText("01:02 · Second lab").assertExists()
+        } finally { b.edit(removals=items);b.flush() }
+    }
+
     private fun assertReadingPosition(key:String, expected:Double){
         val action=ui.onNodeWithText("Save to journal")
         ui.waitForIdle()

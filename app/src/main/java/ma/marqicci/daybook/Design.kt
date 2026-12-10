@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,25 +91,41 @@ fun kindIcon(kind:String)=when(kind){
         Mark(kindIcon(kind),Modifier.size(20.dp),color)
     }
 }
-@Composable fun DayHeader(date:LocalDate,scheduled:Int,nextTime:String?,nextTitle:String?){
+@Composable fun DayHeader(date:LocalDate,items:List<AgendaItem>,next:AgendaItem?,showPlot:Boolean,
+                          now:org.threeten.bp.LocalTime?,motion:Boolean,open:(String)->Unit){
+    val scheduled=items.size
+    var selectedId by rememberSaveable(date.toString()) { mutableStateOf<String?>(null) }
+    val selected=items.firstOrNull { it.id==selectedId } ?: next ?: items.firstOrNull()
+    val index=items.indexOfFirst { it.id==selected?.id }
     val ivory=Color(0xfff5f2db)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xff163f39))){
         BoxWithConstraints(Modifier.fillMaxWidth()){
             val largeType=LocalDensity.current.fontScale>1.35f
-            if(!largeType) CoastPrint(Modifier.align(Alignment.CenterEnd).width(maxWidth*.34f).height(104.dp))
+            if(!showPlot && !largeType) CoastPrint(Modifier.align(Alignment.CenterEnd).width(maxWidth*.34f).height(104.dp))
             Column(Modifier.fillMaxWidth(if(largeType) 1f else .70f).padding(start=20.dp,top=17.dp,bottom=18.dp,end=4.dp)){
                 Eyebrow(nice(date,"EEEE"),Color(0xffc6d7bf))
                 Text(nice(date,"MMMM d"),color=ivory,fontSize=36.sp,lineHeight=42.sp,
                     fontFamily=FontFamily.Serif,letterSpacing=(-1).sp,modifier=Modifier.semantics { heading() })
             }
         }
+        if(showPlot) DayPlot(items,now,selected?.time,motion)
         HorizontalDivider(color=Color.White.copy(alpha=.15f))
-        Row(Modifier.padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Mark(R.drawable.ic_clock,Modifier.size(16.dp),Color(0xffd8c697))
-            Text(if(nextTitle!=null) "Next at "+nextTime+" · "+nextTitle
-                else when(scheduled){0->"No scheduled items";1->"1 scheduled item";else->"$scheduled scheduled items"},
-                color=ivory,fontSize=13.sp,lineHeight=19.sp)
+        if(!showPlot || selected==null){
+            Text(if(next!=null) "Next at "+next.time+" · "+next.title else when(scheduled){
+                0->"No scheduled items";1->"1 scheduled item";else->"$scheduled scheduled items"
+            },modifier=Modifier.padding(horizontal=18.dp,vertical=10.dp),color=ivory,fontSize=13.sp)
+        } else Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(enabled=index>0,onClick={selectedId=items[index-1].id}){
+                Icon(painterResource(R.drawable.ic_back),"Previous agenda item",tint=ivory.copy(alpha=if(index>0)1f else .35f))
+            }
+            Column(Modifier.weight(1f).clickable(role=androidx.compose.ui.semantics.Role.Button){open(selected.id)}
+                .heightIn(min=48.dp).padding(vertical=4.dp),verticalArrangement=Arrangement.Center){
+                Eyebrow(if(selected==next)"Up next" else "Item "+(index+1)+" of "+scheduled,Color(0xffc6d7bf))
+                Text(selected.time+" · "+selected.title,color=ivory,fontSize=14.sp,lineHeight=18.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }
+            IconButton(enabled=index<items.lastIndex,onClick={selectedId=items[index+1].id}){
+                Icon(painterResource(R.drawable.ic_arrow),"Next agenda item",tint=ivory.copy(alpha=if(index<items.lastIndex)1f else .35f))
+            }
         }
     }
 }

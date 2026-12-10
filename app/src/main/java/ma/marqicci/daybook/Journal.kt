@@ -72,6 +72,7 @@ fun parseCurriculum(raw:String):List<String>{
             Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Eyebrow(nice(d,"EEEE · d MMMM yyyy"))
                 PageTitle("Intellectual journal")
+                JournalMeter(b,date,leaf,Modifier.width(96.dp).padding(vertical=4.dp))
                 StatusLine(if(b.error.value.isNotEmpty()) b.error.value else if(saved>=b.queued)"Saved on this device" else "Saving…",
                     if(saved>=b.queued && b.error.value.isEmpty())R.drawable.ic_check else R.drawable.ic_clock)
             }

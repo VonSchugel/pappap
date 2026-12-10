@@ -69,9 +69,11 @@ class MainActivity:ComponentActivity(){
     if(url.startsWith("https://") || url.startsWith("http://")) TextButton(onClick={runCatching { c.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }}){Text(title);Spacer(Modifier.width(6.dp));Mark(R.drawable.ic_external,Modifier.size(15.dp))}
 }
 fun nice(d:LocalDate,format:String)=d.format(DateTimeFormatter.ofPattern(format,Locale.ENGLISH))
-@Composable fun DateButton(d:LocalDate,onDate:(LocalDate)->Unit,label:String=nice(d,"MMM d, yyyy")){
+@Composable fun DateButton(d:LocalDate,onDate:(LocalDate)->Unit,label:String=nice(d,"MMM d, yyyy"),compact:Boolean=false){
     val c=LocalContext.current
-    OutlinedButton(onClick={DatePickerDialog(c,{_,y,m,dd->onDate(LocalDate.of(y,m+1,dd))},d.year,d.monthValue-1,d.dayOfMonth).show()}){ Mark(R.drawable.ic_calendar,Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(label,fontSize=13.sp) }
+    val pick={DatePickerDialog(c,{_,y,m,dd->onDate(LocalDate.of(y,m+1,dd))},d.year,d.monthValue-1,d.dayOfMonth).show()}
+    if(compact) IconAction(R.drawable.ic_calendar,"Choose date, "+label,pick)
+    else OutlinedButton(onClick=pick){ Mark(R.drawable.ic_calendar,Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(label,fontSize=13.sp) }
 }
 @Composable fun ClockButton(label:String,v:String,set:(String)->Unit){
     val c=LocalContext.current
@@ -155,7 +157,9 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                             color=muted,fontSize=11.sp,lineHeight=14.sp)
                     }
                     if(tab==0 && detail==null)IconAction(R.drawable.ic_sliders,"Customize Today"){customize=true}
-                    if(tab!=1)DateButton(day,{ dayOverride=if(it==current)null else it.toString();message="" })
+                    if(tab!=1)DateButton(day,{ dayOverride=if(it==current)null else it.toString();message="" },
+                        compact=tab==0 && detail==null && (LocalDensity.current.fontScale>1.25f ||
+                            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp<350))
                 }
                 Rule()
                 if(busy) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())

@@ -59,6 +59,12 @@ adb shell settings put system font_scale 1.0
 adb shell am force-stop "$package"
 run_case scheduleAndHourlyDisclosure
 run_case forecastInputCoverage
+adb shell settings put global animator_duration_scale 1
+adb shell am force-stop "$package"
+run_case forecastPlaybackAndPause
+adb exec-out run-as "$package" cat cache/ui-forecast.png > build/ui-review/forecast.png
+adb shell settings put global animator_duration_scale 0
+adb shell am force-stop "$package"
 run_case stepBetweenAgendaItems
 run_case customizeAndReadCachedForecast
 run_case writeOffline

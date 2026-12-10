@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.graphics.asAndroidBitmap
 import org.junit.*
 import org.junit.runner.RunWith
 import org.threeten.bp.*
@@ -125,7 +126,7 @@ class DeviceChecks {
 
     private fun capture(name:String){
         ui.waitForIdle()
-        val bitmap=checkNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val bitmap=ui.onRoot().captureToImage().asAndroidBitmap()
         try {
             java.io.File(ctx.cacheDir,"ui-"+name+".png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
@@ -137,10 +138,30 @@ class DeviceChecks {
         ui.waitUntil(10000){ctx.book.ready.value}
         for((index,name) in listOf("today","schedule","brief","journal").withIndex()){
             ui.onNodeWithTag("nav-"+index).performClick()
+            ui.onNodeWithText(listOf("Hourly outlook","Recurring items","Lead story","Intellectual journal")[index],
+                substring=true,ignoreCase=true).assertExists()
             capture(name)
         }
         ui.onNodeWithText("Focus writing").performClick()
         capture("focus")
+    }
+
+    @Test fun forecastPlaybackAndPause(){
+        ui.waitUntil(10000){ctx.book.ready.value}
+        val trace=ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        trace.performSemanticsAction(SemanticsActions.SetProgress){it(0f)}
+        ui.onNodeWithText("Play forecast").performScrollTo()
+        ui.mainClock.autoAdvance=false
+        try {
+            ui.onNodeWithText("Play forecast").performClick()
+            ui.mainClock.advanceTimeBy(1700)
+            fun hour()=trace.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+            Assert.assertEquals(1f,hour(),0f)
+            ui.onNodeWithText("Pause forecast").performClick()
+            ui.mainClock.advanceTimeBy(2000)
+            Assert.assertEquals(1f,hour(),0f)
+        } finally { ui.mainClock.autoAdvance=true }
+        capture("forecast")
     }
 
     @Test fun largerDarkToday(){

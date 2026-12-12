@@ -124,9 +124,10 @@ class DeviceChecks {
         Assert.assertEquals(listOf("Notes","Next step"),legacy.prompts)
     }
 
-    private fun capture(name:String){
+    private fun capture(name:String,dialog:Boolean=false){
         ui.waitForIdle()
-        val bitmap=ui.onRoot().captureToImage().asAndroidBitmap()
+        val surface=if(dialog)ui.onNode(isDialog()) else ui.onRoot()
+        val bitmap=surface.captureToImage().asAndroidBitmap()
         try {
             java.io.File(ctx.cacheDir,"ui-"+name+".png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
@@ -203,6 +204,74 @@ class DeviceChecks {
     }
 
     private fun reader()=ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+
+    @Test fun headlinesOpenNavigateAndRestore(){
+        val b=ctx.book
+        ui.waitUntil(10000){b.ready.value}
+        val date=today(b.prefs()).toString()
+        val stories=b.reports(date).single { it.getString("kind")=="tech" }.getJSONArray("stories")
+        val second=stories.getJSONObject(1).getString("title")
+        val third=stories.getJSONObject(2).getString("title")
+        ui.onNodeWithTag("nav-2").performClick()
+        ui.onNodeWithText("Full edition").assertExists()
+        ui.onAllNodesWithText("Primary source").assertCountEquals(0)
+        ui.onNodeWithContentDescription("Bookmark "+second).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Remove bookmark for "+second).assertExists()
+        ui.onNodeWithText(second).performScrollTo().performClick()
+        ui.onNodeWithText("2 of 3").assertIsDisplayed()
+        ui.onNodeWithText("Bookmarked").assertExists()
+        ui.onNodeWithContentDescription("Next story").performClick()
+        ui.onNodeWithText(third).assertExists()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("3 of 3").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Next story").assertIsNotEnabled()
+        capture("story-reader")
+        ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        ui.onNodeWithText("Full edition").assertExists()
+        ui.onNodeWithContentDescription("Remove bookmark for "+second).performScrollTo().performClick()
+        ui.onNodeWithText("Full edition").performScrollTo().performClick()
+        ui.onAllNodesWithText("Primary source").assertCountEquals(stories.length())
+        ui.activityRule.scenario.recreate()
+        ui.onAllNodesWithText("Primary source").assertCountEquals(stories.length())
+        ui.onNodeWithText("Headlines").performScrollTo().performClick()
+    }
+
+    @Test fun journalJumpsAndResumesByDate(){
+        val b=ctx.book
+        ui.waitUntil(10000){b.ready.value}
+        val day=today(b.prefs()).toString()
+        val sectionKey="journal.lastSection."+day
+        val last=b.connection.getString(sectionKey,null)
+        val previous=b.rows("draft",day).firstOrNull {it.item=="unresolved"}
+        val note="Which assumption needs a new test?"
+        try {
+            openJournal()
+            val count=b.sections().count { b.get("draft",day,it.first).isNotBlank() }
+            ui.onNodeWithText("$count of ${b.sections().size} sections written").performScrollTo().performClick()
+            ui.onNode(hasAnyAncestor(isDialog()) and hasText("What remains unresolved") and hasClickAction()).performScrollTo().performClick()
+            ui.onNodeWithText("Section 4 of 4").assertExists()
+            ui.onNodeWithText("What remains unresolved").performScrollTo().performTextReplacement(note)
+            ui.waitUntil(5000){b.get("draft",day,"unresolved")==note}
+            if(ui.onAllNodesWithTag("nav-0").fetchSemanticsNodes().isEmpty()) {
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+            ui.onNodeWithText("All sections").performScrollTo().performClick()
+            ui.onNodeWithText("Focus writing").performScrollTo().performClick()
+            ui.onNodeWithText("Section 4 of 4").assertExists()
+            ui.onNodeWithText("Section 4 of 4").performClick()
+            capture("section-picker",dialog=true)
+            ui.onNode(hasAnyAncestor(isDialog()) and hasText("What I studied") and hasClickAction()).performClick()
+            ui.onNodeWithText("Section 1 of 4").assertExists()
+            Assert.assertEquals("study",b.connection.getString(sectionKey,null))
+            Assert.assertEquals(note,b.get("draft",day,"unresolved"))
+        } finally {
+            if(previous!=null)b.put(previous.shelf,previous.day,previous.item,previous.body)
+            else b.rows("draft",day).firstOrNull { it.item=="unresolved" }?.let(b::remove)
+            b.connection.edit().putString(sectionKey,last).commit()
+            b.flush()
+        }
+    }
 
     @Test fun customizeAndReadCachedForecast(){
         val b=ctx.book

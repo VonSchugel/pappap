@@ -77,6 +77,11 @@ adb shell am force-stop "$package"
 run_case resumeAndCompleteAfterRestart
 run_case nextWeeklyRunAndLegacyDaily
 run_case focusedJournalUsesDraft
+run_case headlinesOpenNavigateAndRestore
+run_case journalJumpsAndResumesByDate
+for screen in story-reader section-picker; do
+  adb exec-out run-as "$package" cat "cache/ui-$screen.png" > "build/ui-review/$screen.png"
+done
 run_case resumeEditionAfterRestart
 adb shell am force-stop "$package"
 run_case reopenBriefAfterProcessStop

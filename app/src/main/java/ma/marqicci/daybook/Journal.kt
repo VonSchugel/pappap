@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.*
@@ -51,6 +53,15 @@ fun parseCurriculum(raw:String):List<String>{
     val focusIndex=sections.indexOfFirst { it.first==focused }
     val isFocused=focusIndex>=0
     val focus=LocalFocusManager.current
+    val sectionKey="journal.lastSection."+date
+    fun rememberSection(id:String){
+        if(b.connection.getString(sectionKey,null)!=id) b.connection.edit().putString(sectionKey,id).apply()
+    }
+    fun focusSection(id:String){
+        focus.clearFocus()
+        focused=id
+        rememberSection(id)
+    }
     val visible=if(isFocused) listOf(sections[focusIndex]) else sections
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")){uri->
         if(uri!=null){val body=b.markdown(date);scope.launch {
@@ -62,9 +73,12 @@ fun parseCurriculum(raw:String):List<String>{
         if(isFocused){
             Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.SpaceBetween){
-                TextButton(enabled=focusIndex>0,onClick={focus.clearFocus();focused=sections[focusIndex-1].first}){Text("Previous")}
-                Caption("Section "+(focusIndex+1)+" of "+sections.size)
-                TextButton(enabled=focusIndex<sections.lastIndex,onClick={focus.clearFocus();focused=sections[focusIndex+1].first}){Text("Next")}
+                TextButton(enabled=focusIndex>0,onClick={focusSection(sections[focusIndex-1].first)}){Text("Previous")}
+                TextButton(onClick={dialog="picker"}){
+                    Text("Section "+(focusIndex+1)+" of "+sections.size)
+                    Mark(R.drawable.ic_down,Modifier.size(14.dp))
+                }
+                TextButton(enabled=focusIndex<sections.lastIndex,onClick={focusSection(sections[focusIndex+1].first)}){Text("Next")}
             }
             Rule()
         }
@@ -72,12 +86,27 @@ fun parseCurriculum(raw:String):List<String>{
             Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
                 Eyebrow(nice(d,"EEEE · d MMMM yyyy"))
                 PageTitle("Intellectual journal")
-                JournalMeter(b,date,leaf,Modifier.width(96.dp).padding(vertical=4.dp))
                 StatusLine(if(b.error.value.isNotEmpty()) b.error.value else if(saved>=b.queued)"Saved on this device" else "Saving…",
                     if(saved>=b.queued && b.error.value.isEmpty())R.drawable.ic_check else R.drawable.ic_clock)
+                if(!isFocused && sections.isNotEmpty()){
+                    val written=sections.count { b.get("draft",date,it.first).isNotBlank() }
+                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClickLabel="Choose journal section"){dialog="picker"}
+                        .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        Box(Modifier.clearAndSetSemantics {}){JournalMeter(b,date,leaf,Modifier.width(58.dp))}
+                        Box(Modifier.weight(1f)){Caption("$written of ${sections.size} sections written")}
+                        Mark(R.drawable.ic_down,Modifier.size(16.dp),leaf)
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                OutlinedButton(onClick={focus.clearFocus();focused=if(isFocused)null else sections.firstOrNull()?.first}){
+                OutlinedButton(enabled=sections.isNotEmpty(),onClick={
+                    if(isFocused){focus.clearFocus();focused=null}
+                    else {
+                        val last=b.connection.getString(sectionKey,null)
+                        focusSection((sections.firstOrNull { it.first==last } ?: sections.first()).first)
+                    }
+                }){
                     Mark(R.drawable.ic_focus,Modifier.size(17.dp));Spacer(Modifier.width(7.dp))
                     Text(if(isFocused)"All sections" else "Focus writing")
                 }
@@ -103,7 +132,7 @@ fun parseCurriculum(raw:String):List<String>{
             visible.forEach { (id,title)->key(id){
                 var value by remember(date,id) { mutableStateOf(TextFieldValue(b.get("draft",date,id))) }
                 OutlinedTextField(value=value,onValueChange={v->
-                    if(v.text!=value.text)b.put("draft",date,id,v.text)
+                    if(v.text!=value.text){rememberSection(id);b.put("draft",date,id,v.text)}
                     value=v
                 },label={Text(title)},modifier=Modifier.fillMaxWidth(),minLines=if(isFocused)8 else 2,
                     shape=RoundedCornerShape(12.dp),textStyle=MaterialTheme.typography.bodyLarge.copy(fontFamily=FontFamily.Serif,fontSize=18.sp,lineHeight=27.sp),
@@ -135,6 +164,21 @@ fun parseCurriculum(raw:String):List<String>{
         }
     }
     when(dialog){
+        "picker"->Sheet("Choose a section",{dialog=""},closeLabel="Close"){
+            sections.forEach { (id,title)->
+                val draft=b.get("draft",date,id)
+                Row(Modifier.fillMaxWidth().clickable(role=Role.Button){focusSection(id);dialog=""}
+                    .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Mark(if(draft.isBlank())R.drawable.ic_pencil else R.drawable.ic_check,Modifier.size(18.dp),leaf)
+                    Column(Modifier.weight(1f)){
+                        Text(title,color=ink)
+                        Caption(if(draft.isBlank())"Empty" else "Written")
+                    }
+                    if(id==focused)Caption("Current")
+                }
+            }
+        }
         "search"->Archive(b,{go(it);dialog=""},{dialog=""})
         "sections"->SectionEditor(b){dialog=""}
         "curriculum"->Curriculum(b,d,{dialog=""},status)

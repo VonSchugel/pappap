@@ -10,6 +10,10 @@ The hourly outlook pairs a temperature trace with rain probability at the select
 
 ## Navigating the daybook
 
+In version 0.4.1, multi-story Tech Brief editions open as headlines. Tap a headline to read it, use the arrows to move between stories, and return with **Headlines** or Android Back. **Full edition** keeps the continuous reading layout. An existing reading position from an earlier version opens in that layout. The app remembers your layout choice, selected story and reading position on the device.
+
+In Journal, tap the section count to jump directly to a prompt. **Focus writing** returns to the last section you visited in focus mode or edited on that date. The picker shows which sections contain writing.
+
 Today shows the next scheduled item in local time and offers unfinished work above the agenda. Tap an agenda row for the full report. On the weather page, expand **Hourly forecast** for the detailed readings. In Schedule, tap a recurring item to change it or check its next run.
 
 Tech Brief remembers the reading position for each topic and date on this device. In Journal, **Focus writing** opens one section at a time. **All sections** returns to the complete entry. Both views edit the same offline draft. Search opens the archive, and the overflow menu contains questions, essays, curriculum and Markdown export.

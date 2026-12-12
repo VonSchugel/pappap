@@ -127,7 +127,10 @@ class DeviceChecks {
     private fun capture(name:String,dialog:Boolean=false){
         ui.waitForIdle()
         val surface=if(dialog)ui.onNode(isDialog()) else ui.onRoot()
-        val bitmap=surface.captureToImage().asAndroidBitmap()
+        surface.assertIsDisplayed()
+        val bitmap=if(dialog && android.os.Build.VERSION.SDK_INT<28){
+            checkNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        } else surface.captureToImage().asAndroidBitmap()
         try {
             java.io.File(ctx.cacheDir,"ui-"+name+".png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))

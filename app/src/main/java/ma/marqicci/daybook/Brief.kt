@@ -93,75 +93,75 @@ import org.threeten.bp.LocalDate
                 else -> nice(d,"MMM d")
             }
             StoryReader(b,d,visible,index,fullKey,editionLabel,::read)
-            return@key
-        }
-        val scroll=rememberBriefScroll(b,if(headlines)fullKey+".headlines" else fullKey,visible.isNotEmpty())
-        val threshold=with(LocalDensity.current){200.dp.roundToPx()}
-        val reading by remember(scroll,threshold){derivedStateOf { scroll.value>threshold }}
-        var choosingTopic by remember {mutableStateOf(false)}
-        Box(Modifier.fillMaxSize()){
-            Screen(scroll=scroll){
-                Column {
-                    Eyebrow(nice(d,"EEEE · MMMM d"))
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Box(Modifier.weight(1f)){PageTitle("Tech Brief")}
-                        IconAction(R.drawable.ic_sliders,"Edition preferences"){prefs=true}
-                        if(d==today(b.prefs()))IconAction(R.drawable.ic_refresh,"Refresh edition",refresh)
-                    }
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Box(Modifier.weight(1f)){
-                            if(edition!=null || filter=="Saved") Caption(
-                                (if(filter=="Saved")"Saved · " else if(edition?.optBoolean("demo")==true)"Demo edition · " else "")+
-                                visible.size+(if(visible.size==1)" story" else " stories"))
+        }else{
+            val scroll=rememberBriefScroll(b,if(headlines)fullKey+".headlines" else fullKey,visible.isNotEmpty())
+            val threshold=with(LocalDensity.current){200.dp.roundToPx()}
+            val reading by remember(scroll,threshold){derivedStateOf { scroll.value>threshold }}
+            var choosingTopic by remember {mutableStateOf(false)}
+            Box(Modifier.fillMaxSize()){
+                Screen(scroll=scroll){
+                    Column {
+                        Eyebrow(nice(d,"EEEE · MMMM d"))
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            Box(Modifier.weight(1f)){PageTitle("Tech Brief")}
+                            IconAction(R.drawable.ic_sliders,"Edition preferences"){prefs=true}
+                            if(d==today(b.prefs()))IconAction(R.drawable.ic_refresh,"Refresh edition",refresh)
                         }
-                        if(visible.size>1) TextButton(onClick={
-                            val choice=if(headlines)"full" else "headlines"
-                            layout=choice
-                            read(null)
-                            b.connection.edit().putString("brief.layout",choice).apply()
-                        }){Text(if(headlines)"Full edition" else "Headlines")}
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            Box(Modifier.weight(1f)){
+                                if(edition!=null || filter=="Saved") Caption(
+                                    (if(filter=="Saved")"Saved · " else if(edition?.optBoolean("demo")==true)"Demo edition · " else "")+
+                                    visible.size+(if(visible.size==1)" story" else " stories"))
+                            }
+                            if(visible.size>1) TextButton(onClick={
+                                val choice=if(headlines)"full" else "headlines"
+                                layout=choice
+                                read(null)
+                                b.connection.edit().putString("brief.layout",choice).apply()
+                            }){Text(if(headlines)"Full edition" else "Headlines")}
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        options.forEach { t->FilterChip(selected=filter==t,onClick={selectTopic(t)},label={Text(t)}) }
+                    }
+                    if(filter!="Saved") edition?.arr("gaps")?.texts()?.takeIf { it.isNotEmpty() }?.let { gaps->
+                        var expanded by rememberSaveable { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().clickable(role=Role.Button){expanded=!expanded}
+                            .semantics { stateDescription=if(expanded)"Expanded" else "Collapsed" }.heightIn(min=48.dp),
+                            verticalAlignment=Alignment.CenterVertically){
+                            Mark(if(expanded)R.drawable.ic_down else R.drawable.ic_chevron,Modifier.size(16.dp),muted)
+                            Spacer(Modifier.width(6.dp))
+                            Caption(if(gaps.size==1)"1 source notice" else "${gaps.size} source notices")
+                        }
+                        if(expanded)Caption(gaps.joinToString("\n"))
+                    }
+                    if(visible.isEmpty())Body(if(filter=="Saved")"Bookmarked stories appear here." else "No stories available for this selection.")
+                    visible.forEachIndexed { i,s->
+                        val topic=s.optString("topic")
+                        if(headlines){
+                            key(s.getString("url")){Headline(b,s,lead=filter=="All" && i==0){read(s.getString("url"))}}
+                        }else{
+                            if(filter=="All"){
+                                if(i==0)Eyebrow("Lead story · "+topic,leaf)
+                                else if(i==1 || visible[i-1].optString("topic")!=topic)Eyebrow(topic,leaf)
+                            }
+                            key(s.getString("url")){ Story(b,d,s,lead=i==0 && filter=="All") }
+                        }
+                        Rule()
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    options.forEach { t->FilterChip(selected=filter==t,onClick={selectTopic(t)},label={Text(t)}) }
-                }
-                if(filter!="Saved") edition?.arr("gaps")?.texts()?.takeIf { it.isNotEmpty() }?.let { gaps->
-                    var expanded by rememberSaveable { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button){expanded=!expanded}
-                        .semantics { stateDescription=if(expanded)"Expanded" else "Collapsed" }.heightIn(min=48.dp),
+                if(reading)Surface(modifier=Modifier.align(Alignment.TopCenter),color=paper,shadowElevation=2.dp){
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween,
                         verticalAlignment=Alignment.CenterVertically){
-                        Mark(if(expanded)R.drawable.ic_down else R.drawable.ic_chevron,Modifier.size(16.dp),muted)
-                        Spacer(Modifier.width(6.dp))
-                        Caption(if(gaps.size==1)"1 source notice" else "${gaps.size} source notices")
-                    }
-                    if(expanded)Caption(gaps.joinToString("\n"))
-                }
-                if(visible.isEmpty())Body(if(filter=="Saved")"Bookmarked stories appear here." else "No stories available for this selection.")
-                visible.forEachIndexed { i,s->
-                    val topic=s.optString("topic")
-                    if(headlines){
-                        key(s.getString("url")){Headline(b,s,lead=filter=="All" && i==0){read(s.getString("url"))}}
-                    }else{
-                        if(filter=="All"){
-                            if(i==0)Eyebrow("Lead story · "+topic,leaf)
-                            else if(i==1 || visible[i-1].optString("topic")!=topic)Eyebrow(topic,leaf)
-                        }
-                        key(s.getString("url")){ Story(b,d,s,lead=i==0 && filter=="All") }
-                    }
-                    Rule()
-                }
-            }
-            if(reading)Surface(modifier=Modifier.align(Alignment.TopCenter),color=paper,shadowElevation=2.dp){
-                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween,
-                    verticalAlignment=Alignment.CenterVertically){
-                    TextButton(onClick={scope.launch{scroll.animateScrollTo(0)}}){Text("Edition start")}
-                    Box {
-                        TextButton(onClick={choosingTopic=true}){
-                            Mark(R.drawable.ic_sliders,Modifier.size(16.dp));Spacer(Modifier.width(5.dp))
-                            Text(if(filter=="All")"All topics" else filter)
-                        }
-                        DropdownMenu(expanded=choosingTopic,onDismissRequest={choosingTopic=false}){
-                            options.forEach { topic->DropdownMenuItem(text={Text(topic)},onClick={choosingTopic=false;selectTopic(topic)}) }
+                        TextButton(onClick={scope.launch{scroll.animateScrollTo(0)}}){Text("Edition start")}
+                        Box {
+                            TextButton(onClick={choosingTopic=true}){
+                                Mark(R.drawable.ic_sliders,Modifier.size(16.dp));Spacer(Modifier.width(5.dp))
+                                Text(if(filter=="All")"All topics" else filter)
+                            }
+                            DropdownMenu(expanded=choosingTopic,onDismissRequest={choosingTopic=false}){
+                                options.forEach { topic->DropdownMenuItem(text={Text(topic)},onClick={choosingTopic=false;selectTopic(topic)}) }
+                            }
                         }
                     }
                 }

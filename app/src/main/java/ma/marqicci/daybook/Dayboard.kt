@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -164,9 +163,9 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
                     Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_refresh), "Refresh forecast")
                 }
             }
-            if (hours.any { it.celsius != null || it.rain != null }) {
+            if (hours.any { it.hasReading }) {
                 val start = if (day == today) LocalTime.now(zone).hour else 8
-                key(day, direct) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
+                key(day, direct, zone.id) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
                 val stamp = if (direct) cache?.optString("updated") else report?.optString("updated")
                 val fetched = runCatching { Instant.parse(stamp).atZone(zone) }.getOrNull()
                 if (!direct && report?.optBoolean("demo") == true) Caption("Illustrative demo forecast")
@@ -209,14 +208,8 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
         }
         playing = false
     }
-    val hour = hours[index]
-    val clock = hour.time.toString()
-    val temp = hour.celsius?.roundToInt()?.let { "$it°C" } ?: "—"
-    val rain = hour.rain?.let { "$it%" } ?: "—"
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(temp, color = ink, fontSize = 36.sp, lineHeight = 40.sp, fontFamily = FontFamily.Serif)
-        Column { Text(clock, color = ink); Caption("Rain $rain") }
-    }
+    CoastForecast(hours[index], motion)
+    ForecastJumps(hours, index) { playing = false; chosen = it }
     TemperatureTrace(hours, index, motion) { playing = false; chosen = it }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         IconButton(enabled = index > 0, onClick = { playing = false; chosen = index - 1 }) {
@@ -262,6 +255,13 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
         fun y(value: Double) = if (low == high) size.height / 2 else
             (size.height - pad - (value - low) / (high - low) * (size.height - 2 * pad)).toFloat()
         drawLine(guide, Offset(pad, size.height - 1f), Offset(size.width - pad, size.height - 1f))
+        val bar = ((size.width - 2 * pad) * 2400f / duration).coerceAtMost(11.dp.toPx())
+        hours.forEach { hour ->
+            val probability = hour.rain ?: return@forEach
+            val h = size.height * probability / 100f
+            drawRect(Color(0xff539bb5).copy(alpha = .42f),
+                Offset(x(position(hour.time)) - bar/2, size.height - h), Size(bar, h))
+        }
         hours.forEachIndexed { i, hour ->
             val value = hour.celsius ?: return@forEachIndexed
             val point = Offset(x(position(hour.time)), y(value))

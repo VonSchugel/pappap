@@ -5,8 +5,9 @@ from datetime import date, datetime, time
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 from engine import Store
+from research import Research
 from sources import REPORTS
 
 def authorized(authorization: str = Header(default="")):
@@ -14,8 +15,57 @@ def authorized(authorization: str = Header(default="")):
     if not key or not secrets.compare_digest(authorization,"Bearer "+key):
         raise HTTPException(401,"A valid app token is required")
 
-app=FastAPI(title="Marqicci Daybook",dependencies=[Depends(authorized)])
+app=FastAPI(title="Marqicci Daybook",version="0.5.0",dependencies=[Depends(authorized)])
 store=Store()
+research=Research()
+
+
+class ResearchQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=2, max_length=200)
+    mode: Literal["auto","works","datasets","both"] = "auto"
+    limit: int = Field(default=6, ge=1, le=10, strict=True)
+
+    @field_validator("query")
+    @classmethod
+    def words(cls, value):
+        if not any(c.isalnum() for c in value):
+            raise ValueError("Enter a topic or author")
+        return value
+
+
+class ResearchStep(BaseModel):
+    source: str
+    status: Literal["live", "cached", "stale", "rate limited", "busy", "timeout", "unavailable"]
+    count: int
+    retrieved: str
+
+
+class Reference(BaseModel):
+    title: str
+    source: str
+    kind: str
+    year: str
+    by: str
+    doi: str
+    url: str
+
+
+class ResearchReport(BaseModel):
+    steps: list[ResearchStep]
+    fallback: bool
+    degraded: bool
+    results: list[Reference]
+
+
+@app.post("/v1/research", response_model=ResearchReport, tags=["Research"])
+def discover(request: ResearchQuery):
+    """Look up DOI metadata. Auto tries a second registry if the first has no results.
+
+    Works searches Crossref, datasets searches DataCite, and both queries both in parallel.
+    Inspect steps for coverage and freshness. Results are reading leads, not verified claims.
+    """
+    return research.search(request.query, request.mode, request.limit)
 
 class Item(BaseModel):
     title: str=Field(min_length=1,max_length=100)

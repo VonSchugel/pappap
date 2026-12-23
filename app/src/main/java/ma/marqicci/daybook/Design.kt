@@ -101,7 +101,7 @@ fun kindIcon(kind:String)=when(kind){
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xff163f39))){
         BoxWithConstraints(Modifier.fillMaxWidth()){
             val largeType=LocalDensity.current.fontScale>1.35f
-            if(!showPlot && !largeType) CoastPrint(Modifier.align(Alignment.CenterEnd).width(maxWidth*.34f).height(104.dp))
+            if(!largeType) CoastPrint(Modifier.align(Alignment.CenterEnd).width(maxWidth*.34f).height(90.dp))
             Column(Modifier.fillMaxWidth(if(largeType) 1f else .70f).padding(start=20.dp,top=17.dp,bottom=18.dp,end=4.dp)){
                 Eyebrow(nice(date,"EEEE"),Color(0xffc6d7bf))
                 Text(nice(date,"MMMM d"),color=ivory,fontSize=36.sp,lineHeight=42.sp,

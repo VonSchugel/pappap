@@ -233,6 +233,8 @@ private fun toggleBookmark(b:Book,story:JSONObject){
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Story(b:Book,d:LocalDate,s:JSONObject,lead:Boolean){
     LocalPages.current
+    var researching by rememberSaveable(s.optString("url")) { mutableStateOf(false) }
+    if(researching) ResearchSheet(b,d.toString(),s.optString("title")){researching=false}
     val id=identity(s.getString("url"))
     val saved=b.get("bookmark","",id).isNotBlank()
     val added=b.get("note",d.toString(),id).isNotBlank()
@@ -254,6 +256,7 @@ private fun toggleBookmark(b:Book,story:JSONObject){
             }
         }
         Caption(s.optString("access"));Web("Primary source",s.getString("url"))
+        Action("Research this story"){researching=true}
         s.arr("links").objects().filter { it.getString("url")!=s.getString("url") }.forEach { Web(it.getString("title"),it.getString("url")) }
         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             TextButton(onClick={

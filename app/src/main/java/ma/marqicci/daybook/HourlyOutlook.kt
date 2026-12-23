@@ -8,9 +8,22 @@ import org.threeten.bp.LocalDateTime
 import org.threeten.bp.LocalTime
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.math.roundToInt
 
-data class ForecastHour(val time: LocalTime, val celsius: Double?, val rain: Int?)
+data class ForecastHour(
+    val time: LocalTime, val celsius: Double?, val rain: Int?,
+    val gust: Double? = null, val uv: Double? = null, val daylight: Boolean? = null
+) {
+    val hasReading get() = celsius != null || rain != null || gust != null || uv != null
+}
+
+data class ForecastCue(val index: Int, val label: String)
+
+// First qualifying samples in the selected day, never interpolate across missing hours.
+fun forecastCues(hours: List<ForecastHour>) = listOf(
+    ForecastCue(hours.indexOfFirst { (it.rain ?: -1) >= 50 }, "Rain ≥50%"),
+    ForecastCue(hours.indexOfFirst { (it.gust ?: -1.0) >= 35 }, "Gust ≥35 km/h"),
+    ForecastCue(hours.indexOfFirst { (it.uv ?: -1.0) >= 3 }, "UV ≥3")
+).filter { it.index >= 0 }.sortedBy { it.index }
 
 private fun JSONObject.numberAt(key: String, i: Int): Double? =
     (optJSONArray(key)?.opt(i) as? Number)?.toDouble()?.takeIf { it.isFinite() }
@@ -21,30 +34,43 @@ fun forecastHours(hourly: JSONObject, day: LocalDate): List<ForecastHour> {
         val stamp = runCatching { LocalDateTime.parse(times.optString(i)) }.getOrNull() ?: return@mapNotNull null
         if (stamp.toLocalDate() != day) return@mapNotNull null
         val rain = hourly.numberAt("precipitation_probability", i)?.takeIf { it in 0.0..100.0 }
-        ForecastHour(stamp.toLocalTime(), hourly.numberAt("temperature_2m", i), rain?.roundToInt())
+        ForecastHour(stamp.toLocalTime(), hourly.numberAt("temperature_2m", i), rain?.toInt(),
+            hourly.numberAt("wind_gusts_10m", i)?.takeIf { it >= 0 },
+            hourly.numberAt("uv_index", i)?.takeIf { it >= 0 },
+            when (hourly.numberAt("is_day", i)) { 0.0 -> false; 1.0 -> true; else -> null })
     }.sortedBy { it.time }
 }
 
 // Published editions from earlier servers and existing demo notebooks store formatted readings.
 private val oldHour = Regex("""^(\d{2}:\d{2})\s+(?:(-?\d+(?:\.\d+)?)°C|unknown)\s+· feels """)
 private val oldRain = Regex("""(?m)^Rain (\d+)%""")
+private val oldGust = Regex("""\bgust (\d+(?:\.\d+)?)""")
+private val oldUv = Regex("""\bUV (\d+(?:\.\d+)?)""")
+private val oldLight = Regex("""Sunrise (?:\d{4}-\d\d-\d\dT)?(\d\d:\d\d).*Sunset (?:\d{4}-\d\d-\d\dT)?(\d\d:\d\d)""")
 
 fun reportedHours(report: JSONObject?, day: LocalDate): List<ForecastHour> {
     if (report == null) return emptyList()
     report.optJSONObject("hourly")?.let { return forecastHours(it, day) }
-    val block = report.arr("blocks").objects().firstOrNull { it.optString("title") == "Hourly forecast" }
+    val blocks = report.arr("blocks").objects()
+    val block = blocks.firstOrNull { it.optString("title") == "Hourly forecast" }
+    val light = blocks.firstOrNull { it.optString("title").startsWith("Daylight") }
+        ?.arr("lines")?.optString(0)?.let { oldLight.find(it) }?.groupValues
     return block?.arr("lines")?.texts().orEmpty().mapNotNull { line ->
         val match = oldHour.find(line) ?: return@mapNotNull null
         val time = runCatching { LocalTime.parse(match.groupValues[1]) }.getOrNull() ?: return@mapNotNull null
         val rain = oldRain.find(line)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 }
-        ForecastHour(time, match.groupValues[2].toDoubleOrNull(), rain)
+        ForecastHour(time, match.groupValues[2].toDoubleOrNull(), rain,
+            oldGust.find(line)?.groupValues?.get(1)?.toDoubleOrNull(),
+            oldUv.find(line)?.groupValues?.get(1)?.toDoubleOrNull(),
+            light?.let { time.toString() >= it[1] && time.toString() < it[2] })
     }.sortedBy { it.time }
 }
 
 object OpenMeteo {
     fun url(day: LocalDate, zone: String): URL = URL(Uri.parse("https://api.open-meteo.com/v1/forecast")
         .buildUpon().appendQueryParameter("latitude", "33.69").appendQueryParameter("longitude", "-7.38")
-        .appendQueryParameter("timezone", zone).appendQueryParameter("hourly", "temperature_2m,precipitation_probability")
+        .appendQueryParameter("timezone", zone)
+        .appendQueryParameter("hourly", "temperature_2m,precipitation_probability,wind_gusts_10m,uv_index,is_day")
         .appendQueryParameter("start_date", day.toString()).appendQueryParameter("end_date", day.toString())
         .build().toString())
 
@@ -57,7 +83,7 @@ object OpenMeteo {
             if (connection.responseCode !in 200..299) error("Open-Meteo returned HTTP ${connection.responseCode}.")
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
             val hourly = raw.getJSONObject("hourly")
-            require(forecastHours(hourly, day).any { it.celsius != null || it.rain != null }) {
+            require(forecastHours(hourly, day).any { it.hasReading }) {
                 "No forecast readings for this date."
             }
             return JSONObject().put("hourly", hourly).put("updated", Instant.now().toString())

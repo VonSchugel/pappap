@@ -46,6 +46,7 @@ fun parseCurriculum(raw:String):List<String>{
     val date=d.toString();val ctx=LocalContext.current;val scope=rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
     var selection by remember { mutableStateOf<Selection?>(null) }
+    var topic by remember { mutableStateOf("") }
     val saved by b.saved.collectAsState()
     val sections=b.sections()
     var focused by rememberSaveable(date){mutableStateOf<String?>(null)}
@@ -123,6 +124,7 @@ fun parseCurriculum(raw:String):List<String>{
                     }
                 }
             }
+            if(!isFocused) NotebookWeek(d,go) { topic="";dialog="research" }
             val curr=b.get("meta","","curriculum")
             if(!isFocused && curr.isNotBlank()){
                 val c=JSONObject(curr);val delta=ChronoUnit.DAYS.between(LocalDate.parse(c.getString("start")),d)
@@ -140,11 +142,15 @@ fun parseCurriculum(raw:String):List<String>{
                 if(!value.selection.collapsed){
                     val start=value.selection.min;val end=value.selection.max
                     Action("Work with selected passage"){selection=Selection(id,value.text,start,end);dialog="feedback"}
+                    Action("Research selection"){topic=value.text.substring(start,end);dialog="research"}
                 }
             }}
             if(isFocused) return@Screen
             Field("Tags · comma separated",b.get("tags",date,"tags"),{b.put("tags",date,"tags",it)})
             b.rows("note",date).forEach { Body(it.body) }
+            val refs=b.rows("reference",date)
+            if(refs.isNotEmpty())Heading("Reading list")
+            refs.forEach { row->ReadingCard(b,date,JSONObject(row.body),inJournal=true) }
             val annotations=b.rows("feedback",date)
             if(annotations.isNotEmpty())Heading("Passage notes")
             annotations.forEach { row->val a=JSONObject(row.body)
@@ -154,7 +160,10 @@ fun parseCurriculum(raw:String):List<String>{
                 }
             }
             b.rows("link",date).forEach { row->Action("Related entry · "+row.body){go(LocalDate.parse(row.body))} }
-            b.rows("question",date).forEach { Body("Open question · "+it.body) }
+            b.rows("question",date).forEach {
+                Body("Open question · "+it.body)
+                Action("Find related sources"){topic=it.body;dialog="research"}
+            }
             val sessions=b.rows("session",date)
             if(sessions.isNotEmpty()) Heading("Activity sessions")
             sessions.forEach { row->
@@ -164,6 +173,7 @@ fun parseCurriculum(raw:String):List<String>{
         }
     }
     when(dialog){
+        "research"->ResearchSheet(b,date,topic){dialog=""}
         "picker"->Sheet("Choose a section",{dialog=""},closeLabel="Close"){
             sections.forEach { (id,title)->
                 val draft=b.get("draft",date,id)
@@ -196,7 +206,7 @@ fun parseCurriculum(raw:String):List<String>{
 @Composable fun Archive(b:Book,open:(LocalDate)->Unit,close:()->Unit){
     val rows=LocalPages.current
     var query by remember { mutableStateOf("") }
-    val shelves=setOf("draft","tags","note","feedback","link","question","observation","session")
+    val shelves=setOf("draft","tags","note","feedback","link","question","observation","session","reference")
     val entries=rows.filter { it.shelf in shelves && it.body.isNotBlank() }.groupBy { it.day }
     val essays=rows.filter { it.shelf=="essay" }.flatMap { row->
         val essay=JSONObject(row.body)
@@ -212,6 +222,7 @@ fun parseCurriculum(raw:String):List<String>{
         if(matches.isEmpty())Caption("No matching entries.")
         matches.forEach { day->
             val preview=entries[day].orEmpty().firstOrNull { it.shelf=="draft" }?.body
+                ?: entries[day].orEmpty().firstOrNull { it.shelf=="reference" }?.let { JSONObject(it.body).optString("title") }
                 ?: essays[day]?.firstOrNull()?.optString("title").orEmpty()
             Action(listOf(day,preview.take(55)).filter { it.isNotBlank() }.joinToString(" · ")){open(LocalDate.parse(day))}
         }

@@ -10,6 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"server"))
 from engine import DEFAULTS
 import sources as s
 from tides import station_extrema
+from research import Research
 
 p=json.loads(DEFAULTS.read_text(encoding="utf8"))
 day=datetime.now(ZoneInfo(p["zone"])).date().isoformat()
@@ -51,7 +52,14 @@ def devpost():
     return bool(count),f"{count} discovery listings available"
 
 
-checks={"Open-Meteo weather":lambda:model(False),"Open-Meteo Marine":lambda:model(True),
+def registry(mode):
+    result = Research().search("solar energy", mode, 3)
+    step = result["steps"][0]
+    return bool(result["results"]), f"{step['count']} DOI records ({step['status']})"
+
+
+checks={"Crossref":lambda:registry("works"),"DataCite":lambda:registry("datasets"),
+        "Open-Meteo weather":lambda:model(False),"Open-Meteo Marine":lambda:model(True),
         "DGM general":lambda:bulletin(False),"DGM marine":lambda:bulletin(True),"SHOM station":tides,
         "GitHub Releases":github,"Hacker News":hn,"Devpost discovery":devpost}
 

@@ -85,12 +85,16 @@ class Bell:BroadcastReceiver(){
     }
 }
 object Api {
+    fun research(b:Book,query:String,mode:String):JSONObject =
+        http(b,"/v1/research","POST",JSONObject().put("query",query).put("mode",mode))
+
     private fun http(b:Book,path:String,method:String="GET",body:JSONObject?=null):JSONObject{
         val base=b.connection.getString("url","").orEmpty().trimEnd('/')
         require(base.isNotBlank()){"Connect a server in Schedule."}
         val c=URL(base+path).openConnection() as HttpURLConnection
         try {
-            c.instanceFollowRedirects=false;c.requestMethod=method;c.connectTimeout=10000;c.readTimeout=150000
+            c.instanceFollowRedirects=false;c.requestMethod=method;c.connectTimeout=10000
+            c.readTimeout=if(path=="/v1/research")18000 else 150000
             c.setRequestProperty("Authorization","Bearer "+b.connection.getString("key",""))
             if(body!=null){ c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) } }
             if(c.responseCode !in 200..299) error("Server returned HTTP ${c.responseCode}")

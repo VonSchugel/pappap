@@ -31,9 +31,11 @@ import org.threeten.bp.*
     val zone=ZoneId.of(p.getString("zone"))
     var now by remember(zone){mutableStateOf(ZonedDateTime.now(zone))}
     LaunchedEffect(zone){while(true){now=ZonedDateTime.now(zone);delay(30000)}}
-    val active=activities(b).associateBy { it.id }
+    val definitions=activities(b)
+    val active=definitions.associateBy { it.id }
     Screen {
         Column { Eyebrow(p.getString("zone"));PageTitle("Schedule") }
+        ScheduleWeek(definitions,now.toLocalDate())
         Button(onClick={dialog="recurring"}){
             Mark(R.drawable.ic_plus,Modifier.size(17.dp));Spacer(Modifier.width(6.dp));Text("Add recurring activity")
         }
@@ -82,6 +84,7 @@ import org.threeten.bp.*
         Heading("API connections")
         Action("Open-Meteo forecast"){dialog="forecast"}
         Action("Newsletter sources and topics"){dialog="newsletter"}
+        Action("Research sources"){dialog="research"}
         Action("Server connection"){dialog="connect"}
         Caption(b.get("meta","","sync","No server sync yet.") + if(b.get("meta","","pending").isNotEmpty())"\nPreference changes waiting to sync." else "")
         if(b.rows("event").isNotEmpty()){Heading("Bookmarked events");b.rows("event").forEach { EventCard(b,today(p),JSONObject(it.body),JSONObject(it.body).optString("url").isBlank()) }}
@@ -89,6 +92,15 @@ import org.threeten.bp.*
     when(dialog){
         "display"->DisplaySettings(b){dialog=""}
         "forecast"->Sheet("Open-Meteo forecast",{dialog=""}){ForecastConnection(b)}
+        "research"->Sheet("Research sources",{dialog=""}){
+            Caption("Choose a default for the journal and Tech Brief. You can change it before each search.")
+            val mode=b.get("meta","","researchMode","auto")
+            ResearchModes(mode){b.put("meta","","researchMode",it)}
+            Caption("Search uses your Marqicci server. Only your approved query and search mode leave the phone. Saved references remain available offline.")
+            Web("Crossref works","https://www.crossref.org/documentation/retrieve-metadata/rest-api/")
+            Web("DataCite datasets","https://support.datacite.org/docs/how-do-i-query-the-rest-api-and-whats-in-the-response")
+            Action("Server connection"){dialog="connect"}
+        }
         "newsletter"->NewsSettings(b){dialog=""}
         "recurring"->ActivityEditor(b,null){dialog=""}
         "reminder"->{
@@ -121,7 +133,7 @@ import org.threeten.bp.*
             Sheet("Server connection",{dialog=""}){
                 Field("FastAPI base URL",url,{url=it})
                 OutlinedTextField(value=token,onValueChange={token=it},label={Text("App token")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
-                Caption("Use HTTPS or a loopback development address. Journal text stays on this device.")
+                Caption("Use HTTPS or a loopback development address. Drafts stay local. Research sends only the query you choose and its mode.")
                 Button(enabled=valid && token.isNotBlank(),onClick={b.connection.edit().putString("url",url.trim().trimEnd('/')).putString("key",token.trim()).commit();b.put("meta","","sync","Connecting…");SyncWorker.request(b.ctx);dialog="";status("Connection saved. Sync queued.")}){Text("Connect")}
                 Action("Use offline mode"){b.connection.edit().remove("url").remove("key").commit();b.put("meta","","sync","Disconnected");dialog=""}
             }

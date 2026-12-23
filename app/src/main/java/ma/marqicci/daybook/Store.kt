@@ -153,6 +153,14 @@ class Book(val ctx:Context){
                 appendLine()
             }
         }
+        val references=rows("reference",d)
+        if(references.isNotEmpty())appendLine("\n## Reading list\n")
+        references.forEach { row->
+            val ref=JSONObject(row.body)
+            appendLine("- "+ref.getString("title")+" · "+referenceDetails(ref))
+            appendLine("  <"+ref.getString("url")+">")
+            ref.optString("retrieved").takeIf { it.isNotBlank() }?.let { appendLine("  Retrieved "+it) }
+        }
         rows("essay").forEach { r->val e=JSONObject(r.body)
             if(d in e.arr("days").texts()) appendLine("\n## "+e.getString("title")+"\n\n"+e.optString("body"))
         }

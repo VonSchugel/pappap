@@ -329,6 +329,58 @@ class DeviceChecks {
         Assert.assertEquals(8.0,reportedHours(demo,day).first().celsius!!,0.01)
     }
 
+    @Test fun thresholdJumpsAndLegacyDaylight(){
+        ui.waitUntil(10000){ctx.book.ready.value}
+        val date=today(ctx.book.prefs())
+        val demo=org.json.JSONArray(ctx.assets.open("demo.json").bufferedReader().use { it.readText() }).getJSONObject(0)
+        val hours=reportedHours(demo,date)
+        Assert.assertEquals(false,hours.first().daylight)
+        Assert.assertEquals(true,hours[12].daylight)
+        Assert.assertEquals(listOf(9,18),forecastCues(hours).map { it.index })
+        val data=JSONObject("""{"time":["${date}T01:00","${date}T03:00"],"wind_gusts_10m":[-2,35],"uv_index":[null,3],"is_day":[2,0]}""")
+        val parsed=forecastHours(data,date)
+        Assert.assertNull(parsed.first().daylight)
+        Assert.assertFalse(parsed.first().hasReading)
+        Assert.assertEquals(listOf(1,1),forecastCues(parsed).map { it.index })
+        ui.onNodeWithContentDescription("Jump to Rain ≥50% at 18:00").performScrollTo().performClick()
+        ui.onNodeWithText("Rain 55%").assertExists()
+        ui.onNodeWithText("Daylight · 18:00",ignoreCase=true).assertExists()
+        ui.onNodeWithText("Hourly outlook").performScrollTo()
+        capture("rain")
+    }
+
+    @Test fun notebookHistoryAndSavedResearch(){
+        val b=ctx.book
+        ui.waitUntil(10000){b.ready.value}
+        val date=today(b.prefs())
+        val other=if(date.dayOfWeek.value==1)date.plusDays(1) else date.minusDays(1)
+        val item=JSONObject("""{"title":"Motor feedback","by":"A. Lee","year":"2025","source":"Crossref","doi":"10.1234/demo","kind":"journal article","url":"https://doi.org/10.1234/demo","retrieved":"2026-12-01T00:00:00Z"}""")
+        val id=referenceKey(item)
+        val rows=listOf(Page("reference",other.toString(),id,item.toString()),Page("draft",other.toString(),"study","Measure motor torque"))
+        val before=b.state.value.filter { it.day==other.toString() && it.shelf in listOf("reference","draft") }
+        try {
+            b.edit(rows)
+            val week=writingWeek(b.state.value,date)
+            Assert.assertEquals(3,week.single {it.day==other}.count)
+            Assert.assertEquals(1,readingMatches(b.state.value,"feedback Lee").size)
+            Assert.assertEquals(1,weekDates(date).first().dayOfWeek.value)
+            openJournal()
+            ui.onNodeWithText("Research").performScrollTo().performClick()
+            ui.onNodeWithText("Topic or author").performTextReplacement("motor")
+            ui.onNodeWithText("Add to entry").performScrollTo().performClick()
+            ui.onNodeWithText("In entry").assertExists()
+            ui.onNodeWithText("Close").performClick()
+            ui.onNodeWithText("Reading list").performScrollTo()
+            Assert.assertTrue(b.markdown(date.toString()).contains("https://doi.org/10.1234/demo"))
+            ui.onNodeWithContentDescription(nice(other,"EEEE, MMMM d")+", 3 words, 1 references, 0 questions")
+                .performScrollTo().performClick()
+            ui.onNodeWithText("Measure motor torque").assertExists()
+        } finally {
+            b.edit(before,rows+b.rows("reference",date.toString()).filter {it.item==id})
+            b.flush()
+        }
+    }
+
     @Test fun stepBetweenAgendaItems(){
         val b=ctx.book
         ui.waitUntil(10000){b.ready.value}

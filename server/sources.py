@@ -18,7 +18,7 @@ WEATHER = "https://api.open-meteo.com/v1/forecast"
 MARINE = "https://marine-api.open-meteo.com/v1/marine"
 DGM = "https://marocmeteo.ma/fr"
 BATHING = "https://labo.environnement.gov.ma/"
-FIELDS = "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,uv_index"
+FIELDS = "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,uv_index,is_day"
 SEA = "swell_wave_height,swell_wave_period,swell_wave_direction,sea_surface_temperature"
 HN = "https://hacker-news.firebaseio.com/v0/"
 GH = "https://api.github.com"
@@ -124,7 +124,8 @@ def weather(day, p, read=fetch):
         gaps.append("Daylight times incomplete")
     # Keep numeric measurements alongside the established, human-readable report.
     series = {key: [row.get(key) for row in rows]
-              for key in ("time", "temperature_2m", "precipitation_probability")}
+              for key in ("time", "temperature_2m", "precipitation_probability", "wind_gusts_10m", "uv_index", "is_day")
+              if key in raw["hourly"]}
     return dict(hourly=series,summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
 
 def swim(day, p, read=fetch):

@@ -6,6 +6,10 @@ Build a source comparison workspace around one saved question. The current app c
 
 A first trial could start with a controls lab. Save a question about induction motor fault detection, find one paper and one dataset, and record how their sampling rates and load conditions differ. Reopen the entry offline and export the evidence with the original links.
 
+The [0.5 comparison](VERIFICATION.md#datacite-query-comparison) found better title matches on four short English queries. That leaves the most important question open. Can the reader find usable evidence faster? Before expanding automated search, choose 12 fresh questions split equally across Arabic, French and English. Include author lookups, dataset topics and longer questions. Compare the two query methods on the same day, randomize the order of the result lists and hide which method produced each list. Record whether the first six results contain a usable source, how long it takes to save it, and whether different DOIs describe the same work. Count timeouts separately.
+
+Keep the narrower search as the default only if it finds usable sources at least as often in each language and reduces median time to a saved source. If it misses sources described mainly in abstracts, try an explicit **Broaden search** action. Keep each additional lookup under the reader’s control. Twelve questions can guide a pilot, but they cannot establish general search quality.
+
 ## What the review branch delivers
 
 | Component | Current behavior | Limit to keep visible |

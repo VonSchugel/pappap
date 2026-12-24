@@ -4,12 +4,12 @@ Marqicci is a single-user native Android daybook for Mohammedia. Today, Schedule
 
 ## Try the 0.5 review build
 
-Use **app-preview.apk** from the [Android workflow on the review branch](https://github.com/VonSchugel/pappap/actions/workflows/marqicci-android.yml?query=branch%3Acodex%2Fmarqicci-research-05). It has a separate application ID and notebook from the standard app. The launcher label is **Marqicci Activities**. If you already use an older preview, export any writing you want to keep before replacing it. Use a separate test server if you want to try preference changes without affecting your existing server.
+Download [app-preview.apk](https://github.com/VonSchugel/pappap/actions/runs/51561898767/artifacts/17758291142) from the [verified Android run](https://github.com/VonSchugel/pappap/actions/runs/51561898767) while signed in to GitHub. It has a separate application ID and notebook from the standard app. The launcher label is **Marqicci Activities**. If you already use an older preview, export any writing you want to keep before replacing it. Use a separate test server if you want to try preference changes without affecting your existing server.
 
 1. In **Today**, tap a rain, UV or gust threshold to jump to the first qualifying hour. Press **Play forecast** to travel through the day. The line shows temperature and the bars show rain probability. The coastal illustration uses daylight, rain chance and gust data. It does not predict the position of the sun or wave height. Turn off **Animate charts** under the sliders for a static view.
-2. In **Journal**, write a few sentences. The week shows draft word counts for each date. Tap another day to open its entry. **Focus writing** hides the chart. In **Schedule**, tap a day to see its planned activities and reminders.
+2. In **Journal**, write a few sentences. The week shows draft word counts, a book for dates with sources and a question mark for dates with questions. Tap a day to open its entry. The date stays selected when you change tabs. Use **Today → Return to today** to reset it. **Focus writing** hides the chart. In **Schedule**, tap a day to see its planned activities and reminders.
 3. Tap **Research** in the journal. You can also select a passage, use a saved question, or choose **Research this story** in Tech Brief. Review the editable query before tapping **Search online**. Only the displayed query and mode are submitted to your server for this lookup. Offline, the field searches references already saved on this phone.
-4. Open a DOI to assess the original source. Tap **Add to entry** to keep its metadata, link and retrieval time under **Reading list** for that date. Each DOI can appear once per date. Use the journal archive to find it again or export the entry as Markdown.
+4. Read the registry status above the results. **Edit search** returns to your query and source choices. Open a DOI to assess the original source. Tap **Add to entry** to keep its metadata, link and retrieval time under **Reading list** for that date. Each DOI can appear once per date. Use the journal archive to find it again or export the entry as Markdown.
 
 The planning thresholds are rain probability of at least 50%, gusts of at least 35 km/h and UV index of at least 3. Each shortcut refers to the first available qualifying hour of the selected date, which may have passed. These in-app cues are separate from official warnings and do not create phone notifications. The weather report lists official coverage and gaps.
 
@@ -26,7 +26,9 @@ Choose a default in **Schedule → Research sources**, or change it for one sear
 | Datasets | Queries [DataCite](https://support.datacite.org/docs/how-do-i-query-the-rest-api-and-whats-in-the-response) for datasets only. |
 | Both | Searches both registries concurrently and combines the results. |
 
-The agent uses explicit rules. It ranks metadata by overlap with title and author or publisher, breaks ties by provider position and removes duplicate DOIs. These are reading leads. The app does not read full papers, assess peer review or write conclusions into the journal.
+The agent uses explicit rules. For DataCite it looks for up to four topic terms together in the title or a creator name. It drops common request words such as “datasets” when other terms are present. Longer requests allow partial matches. Try fewer words if a specific dataset is missing. This tradeoff favors visible matches and can miss records described only in the abstract or subject fields. See [DataCite query syntax](https://support.datacite.org/docs/queries) and [field selection](https://support.datacite.org/docs/api-queries).
+
+Ranking uses the overlap with title and author or publisher. At equal scores, different titles appear ahead of more versions of the same title. Registry position breaks remaining ties. The agent removes duplicate DOIs. These are reading leads. The app does not read full papers, assess peer review or write conclusions into the journal.
 
 ### Call the API
 
@@ -44,11 +46,13 @@ curl -fsS http://127.0.0.1:8000/v1/research \
 
 Send a query of 2–200 characters and an optional limit of 1–10. The default is six. Inspect `steps` for per-provider status, count and retrieval time. `fallback` indicates a second automatic lookup. `degraded` means coverage is incomplete or stale. An empty result with a busy or unavailable registry is inconclusive.
 
-The server keeps up to 64 metadata batches in process memory using a digest of the query and the provider name. Entries stay fresh for 15 minutes. On failure, a matching batch less than six hours old can appear as **stale** with its original retrieval timestamp. Registry requests have a five-second socket timeout, a two-megabyte response limit and a shared 12-second wait budget. One active request per registry is allowed in each server process. A rate limit temporarily pauses that registry. Queries go to the selected external services, which may retain requests under their own policies.
+The server keeps up to 64 metadata batches in process memory using a digest of the query and the provider name. Entries stay fresh for 15 minutes. On failure, a matching batch less than six hours old can appear as **stale** with its original retrieval timestamp. Registry requests have an eight-second socket timeout, a two-megabyte response limit and a shared 12-second wait budget. One active request per registry is allowed in each server process. A rate limit temporarily pauses that registry. Queries go to the selected external services, which may retain requests under their own policies.
 
 See [the next development stage](NEXT_STAGE.md) for the rollout plan, known limits and proposed tests.
 
 ## Today
+
+A dash below a missing rain bar means that the probability is unknown. The selected reading distinguishes **Rain unavailable** from **Rain 0%**. The adjustable chart also exposes the selected time and readings to screen readers. A published forecast retains its original time zone. A gap between samples breaks the temperature trace. The server checks consecutive hours before describing a change in rain, wind or UV.
 
 The date header plots scheduled items by local hour. A white line marks the current time on today's page. Use the arrows to follow the day one activity at a time, then tap the selected activity to open it. The journal button fills one segment for each section with writing. Open the sliders beside the date to show or hide the hourly outlook and agenda chart, adjust summary density, and enable or disable chart motion.
 

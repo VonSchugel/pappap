@@ -4,20 +4,39 @@ import secrets
 from datetime import date, datetime, time
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 from engine import Store
-from research import Research
-from sources import REPORTS
+from research import Research, SOURCES
+from sources import REPORTS, ForecastLimited
 
-def authorized(authorization: str = Header(default="")):
+def authorized(credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer(auto_error=False))):
     key=os.getenv("APP_TOKEN","")
-    if not key or not secrets.compare_digest(authorization,"Bearer "+key):
-        raise HTTPException(401,"A valid app token is required")
+    if not key or not credentials or not secrets.compare_digest(credentials.credentials.encode(), key.encode()):
+        raise HTTPException(401,"A valid app token is required", headers={"WWW-Authenticate":"Bearer"})
 
 app=FastAPI(title="Marqicci Daybook",version="0.5.0",dependencies=[Depends(authorized)])
 store=Store()
 research=Research()
+
+
+@app.get("/v1/status", tags=["Operations"])
+def status():
+    """Inspect configuration and today's saved publications without starting a job or contacting providers."""
+    prefs = store.prefs()
+    day = datetime.now(ZoneInfo(prefs["zone"])).date()
+    saved = {report["kind"]: report for report in store.day(day.isoformat())}
+    reports = []
+    for kind in REPORTS:
+        rule = prefs["schedule"][kind]
+        scheduled = rule["enabled"] and day.isoweekday() in rule.get("weekdays", range(1,8))
+        report = saved.get(kind, {})
+        reports.append({"kind": kind, "title": rule["title"], "scheduled": scheduled,
+                        "time": rule["time"], "updated": report.get("updated", ""),
+                        "gaps": len(report.get("gaps", []))})
+    return {"version": app.version, "date": day.isoformat(), "zone": prefs["zone"],
+            "registries": list(SOURCES), "reports": reports}
 
 
 class ResearchQuery(BaseModel):
@@ -128,6 +147,9 @@ def refresh(day:date,kind:str):
     if kind not in REPORTS: raise HTTPException(404,"Unknown report")
     if day!=datetime.now(ZoneInfo(p["zone"])).date(): raise HTTPException(409,"Archived editions are read-only")
     try: result=store.generate(day.isoformat(),kind,p,force=True)
+    except ForecastLimited as exc:
+        raise HTTPException(429,"Forecast provider busy. Previous report retained.",
+                            headers={"Retry-After":str(exc.seconds)}) from exc
     except Exception as exc: raise HTTPException(503,"Refresh failed. Last successful report retained.") from exc
     if result is None: raise HTTPException(409,"Generation in progress. Sync again shortly.")
     return result

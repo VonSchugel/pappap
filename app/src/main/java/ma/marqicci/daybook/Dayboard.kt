@@ -128,9 +128,16 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
     val saved = b.get("forecast", date, zone.id)
     val cache = remember(saved) { saved.takeIf { it.isNotBlank() }?.let { JSONObject(it) } }
     val reportJson = report?.toString()
-    val hours = remember(direct, saved, reportJson, day) {
-        if (direct) cache?.optJSONObject("hourly")?.let { forecastHours(it, day) }.orEmpty()
-        else reportedHours(report, day)
+    val downloaded = remember(direct, saved, day) {
+        if (direct) cache?.optJSONObject("hourly")?.let { forecastHours(it, day) }.orEmpty() else emptyList()
+    }
+    val useCache = downloaded.any { it.hasReading }
+    val hours = remember(direct, downloaded, reportJson, day, zone.id) {
+        when {
+            useCache -> downloaded
+            direct && (report?.optBoolean("demo") == true || report?.optString("zone") != zone.id) -> emptyList()
+            else -> reportedHours(report, day)
+        }
     }
     var refresh by remember(direct, day, zone) { mutableIntStateOf(0) }
     var loading by remember(direct, day, zone) { mutableStateOf(false) }
@@ -139,6 +146,11 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
         if (!direct || !canDownload) return@LaunchedEffect
         val updated = runCatching { Instant.parse(cache?.optString("updated")) }.getOrNull()
         if (refresh == 0 && updated != null && updated.isAfter(Instant.now().minusSeconds(10800))) return@LaunchedEffect
+        val blockedUntil = b.connection.getLong("forecast.retryAt",0L)
+        if (blockedUntil > Instant.now().epochSecond) {
+            error = forecastWaitMessage(blockedUntil,zone)
+            return@LaunchedEffect
+        }
         loading = true
         error = ""
         try {
@@ -146,8 +158,12 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
             b.put("forecast", date, zone.id, fresh.toString())
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (limit: ForecastLimit) {
+            val retryAt=Instant.now().epochSecond+limit.seconds
+            b.connection.edit().putLong("forecast.retryAt",retryAt).apply()
+            error=forecastWaitMessage(retryAt,zone)
         } catch (failure: Exception) {
-            error = if (saved.isBlank()) "Couldn’t download this forecast." else "Refresh failed. Showing the saved forecast."
+            error = if (useCache) "Refresh failed. Showing the saved forecast." else "Couldn’t download this forecast."
         } finally {
             loading = false
         }
@@ -163,14 +179,15 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
                     Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_refresh), "Refresh forecast")
                 }
             }
+            if (error.isNotBlank()) Caption(error)
             if (hours.any { it.hasReading }) {
                 val start = if (day == today) LocalTime.now(zone).hour else 8
-                key(day, direct, zone.id) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
-                val stamp = if (direct) cache?.optString("updated") else report?.optString("updated")
+                key(day, direct, zone.id, useCache) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
+                val stamp = if (useCache) cache?.optString("updated") else report?.optString("updated")
                 val fetched = runCatching { Instant.parse(stamp).atZone(zone) }.getOrNull()
                 if (!direct && report?.optBoolean("demo") == true) Caption("Illustrative demo forecast")
                 else {
-                    val source = if (direct) "Downloaded" else "Published"
+                    val source = if (useCache) "Downloaded" else "Published"
                     val whenRead = fetched?.let { nice(it.toLocalDate(), "MMM d") + " · " + it.toLocalTime().withSecond(0).withNano(0) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { Caption(listOfNotNull(source, whenRead, zone.id).joinToString(" · ")) }
@@ -183,9 +200,13 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
                 if (!direct) Action("Forecast connection", configure)
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (error.isNotBlank()) Caption(error)
         }
     }
+}
+
+private fun forecastWaitMessage(epoch:Long,zone:ZoneId):String {
+    val retry=Instant.ofEpochSecond(epoch).atZone(zone)
+    return "Open-Meteo is limiting requests. Try again after "+nice(retry.toLocalDate(),"MMM d")+" at "+retry.toLocalTime().withNano(0)
 }
 
 @Composable private fun ForecastPlayer(hours: List<ForecastHour>, start: Int, animate: Boolean) {

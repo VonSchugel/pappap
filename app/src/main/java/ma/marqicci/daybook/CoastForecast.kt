@@ -62,7 +62,7 @@ private fun Double.reading() = String.format(Locale.ROOT, "%.1f", this).removeSu
             val travel = sweep.value
             val wind = ((hour.gust ?: 0.0) / 60).toFloat().coerceIn(0f, 1f)
             drawRect(Brush.verticalGradient(listOf(top, bottom), endY = h * .73f))
-            val sun = Offset(w * (.58f + .34f * hourPart), h * (.24f + .52f * kotlin.math.abs(hourPart - .5f)))
+            val sun = Offset(w * (.61f + .15f * hourPart), h * (.24f + .41f * kotlin.math.abs(hourPart - .5f)))
             if (hour.daylight == false) {
                 repeat(13) { i ->
                     drawCircle(Color.White.copy(alpha=.68f), .8.dp.toPx(),

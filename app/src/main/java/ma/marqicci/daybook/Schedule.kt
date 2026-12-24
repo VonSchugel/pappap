@@ -12,6 +12,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +23,57 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.json.*
 import org.threeten.bp.*
+
+@Composable private fun PublicationStatus(b: Book, close: () -> Unit) {
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var request by remember { mutableIntStateOf(0) }
+    var failure by remember { mutableStateOf("") }
+    LaunchedEffect(request) {
+        failure=""
+        data=null
+        try {
+            val response=withContext(Dispatchers.IO) { Api.status(b) }
+            response.getJSONArray("reports").objects()
+            data=response
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) {
+            failure=when {
+                e.message?.contains("401")==true -> "Check the token in Server connection."
+                e.message?.contains("404")==true -> "Status requires server 0.5 or later."
+                else -> "Couldn’t read the publication status. Check the server address and connection."
+            }
+        }
+    }
+    Sheet("Server status",close) {
+        val info=data
+        if(info!=null) {
+            StatusLine("Connected · version "+info.optString("version"))
+            Caption(info.optString("date")+" · "+info.optString("zone"))
+            info.arr("reports").objects().forEach { item ->
+                Rule()
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    KindMark(item.optString("kind"))
+                    Column(Modifier.weight(1f)) {
+                        Body(item.optString("title"))
+                        val stamp=item.optString("updated")
+                        val count=item.optInt("gaps")
+                        Caption(when {
+                            stamp.isNotBlank() -> "Published · "+stamp.take(16).replace("T"," ")+" UTC"
+                            item.optBoolean("scheduled") -> "Scheduled at "+item.optString("time")+" · awaiting publication"
+                            else -> "No publication scheduled today"
+                        })
+                        if(count>0)Caption(if(count==1) "1 source notice" else "$count source notices")
+                    }
+                }
+            }
+            Rule()
+            Caption("Research registries · "+info.arr("registries").texts().joinToString())
+            Caption("This checks saved reports. It does not run publications or contact external providers.")
+        } else if(failure.isNotEmpty()) Body(failure)
+        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(info!=null || failure.isNotEmpty()) Action("Check again"){request++}
+    }
+}
 
 @Composable fun Schedule(b:Book,status:(String)->Unit){
     LocalPages.current
@@ -86,15 +140,17 @@ import org.threeten.bp.*
         Action("Newsletter sources and topics"){dialog="newsletter"}
         Action("Research sources"){dialog="research"}
         Action("Server connection"){dialog="connect"}
+        if(!b.connection.getString("url","").isNullOrBlank()) Action("Check server status"){dialog="status"}
         Caption(b.get("meta","","sync","No server sync yet.") + if(b.get("meta","","pending").isNotEmpty())"\nPreference changes waiting to sync." else "")
         if(b.rows("event").isNotEmpty()){Heading("Bookmarked events");b.rows("event").forEach { EventCard(b,today(p),JSONObject(it.body),JSONObject(it.body).optString("url").isBlank()) }}
     }
     when(dialog){
+        "status"->PublicationStatus(b){dialog=""}
         "display"->DisplaySettings(b){dialog=""}
         "forecast"->Sheet("Open-Meteo forecast",{dialog=""}){ForecastConnection(b)}
         "research"->Sheet("Research sources",{dialog=""}){
             Caption("Choose a default for the journal and Tech Brief. You can change it before each search.")
-            val mode=b.get("meta","","researchMode","auto")
+            val mode=LocalPages.current.firstOrNull { it.shelf=="meta" && it.item=="researchMode" }?.body ?: "auto"
             ResearchModes(mode){b.put("meta","","researchMode",it)}
             Caption("Search uses your Marqicci server. Only your approved query and search mode leave the phone. Saved references remain available offline.")
             Web("Crossref works","https://www.crossref.org/documentation/retrieve-metadata/rest-api/")

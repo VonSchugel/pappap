@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
 import org.threeten.bp.LocalDate
 
 private val words=Regex("""\S+""")
+private fun Int.label(noun: String) = "$this $noun" + if(this==1) "" else "s"
 data class WeekDay(val day: LocalDate, val count: Int, val references: Int=0, val questions: Int=0)
 
 fun weekDates(date: LocalDate): List<LocalDate> {
@@ -57,7 +58,7 @@ fun agendaWeek(items: Collection<ActivityTime>, date: LocalDate) = weekDates(dat
         days.forEach { data ->
             val current=selected==data.day
             val label=nice(data.day,"EEEE, MMMM d") + if(writing)
-                ", ${data.count} words, ${data.references} references, ${data.questions} questions"
+                ", ${data.count.label("word")}, ${data.references.label("reference")}, ${data.questions.label("question")}"
                 else ", ${data.count} scheduled"
             val target=data.count.toFloat()/peak
             val ratio by animateFloatAsState(target,if(motion)tween(320) else snap(),label="Daily total")
@@ -103,7 +104,7 @@ fun agendaWeek(items: Collection<ActivityTime>, date: LocalDate) = weekDates(dat
                 }
             }
             WeekBars(days,date,true,open)
-            Text("${days.sumOf { it.count }} this week · ${data.references} saved sources · ${data.questions} questions",
+            Text("${days.sumOf { it.count }} this week · ${data.references.label("saved source")} · ${data.questions.label("question")}",
                 color=mint,fontSize=12.sp,lineHeight=17.sp)
         }
     }

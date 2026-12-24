@@ -132,6 +132,29 @@ class DiscoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.download(r.CROSSREF, "water")
 
+    def test_weather_throttling_expires_and_keeps_marine_independent(self):
+        import sources as s
+        calls = []
+        def read(url, args):
+            calls.append(url)
+            if url == s.WEATHER:
+                raise HTTPError(url,429,"limited",{"Retry-After":"120"},None)
+            return {"ok":True}
+        with patch.object(s,"_retry_at",{}), patch.object(s,"monotonic",return_value=100) as clock:
+            with self.assertRaises(s.ForecastLimited) as first:
+                s.read_model(s.WEATHER,{},read)
+            self.assertEqual(first.exception.seconds,120)
+            clock.return_value=200
+            with self.assertRaises(s.ForecastLimited) as blocked:
+                s.read_model(s.WEATHER,{},read)
+            self.assertEqual(blocked.exception.seconds,20)
+            self.assertEqual(s.read_model(s.MARINE,{},read),{"ok":True})
+            self.assertEqual(calls,[s.WEATHER,s.MARINE])
+            clock.return_value=221
+            with self.assertRaises(s.ForecastLimited):
+                s.read_model(s.WEATHER,{},read)
+            self.assertEqual(calls.count(s.WEATHER),2)
+
     def test_weather_hours_include_optional_signal_data(self):
         from sources import weather
         day = "2026-12-22"

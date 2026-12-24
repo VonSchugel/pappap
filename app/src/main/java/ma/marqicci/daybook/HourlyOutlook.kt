@@ -66,6 +66,8 @@ fun reportedHours(report: JSONObject?, day: LocalDate): List<ForecastHour> {
     }.sortedBy { it.time }
 }
 
+class ForecastLimit(val seconds: Long) : Exception()
+
 object OpenMeteo {
     fun url(day: LocalDate, zone: String): URL = URL(Uri.parse("https://api.open-meteo.com/v1/forecast")
         .buildUpon().appendQueryParameter("latitude", "33.69").appendQueryParameter("longitude", "-7.38")
@@ -80,6 +82,10 @@ object OpenMeteo {
             connection.connectTimeout = 8000
             connection.readTimeout = 10000
             connection.instanceFollowRedirects = false
+            if (connection.responseCode == 429) {
+                val seconds = connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 900L
+                throw ForecastLimit(seconds.coerceIn(60L,86400L))
+            }
             if (connection.responseCode !in 200..299) error("Open-Meteo returned HTTP ${connection.responseCode}.")
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
             val hourly = raw.getJSONObject("hourly")

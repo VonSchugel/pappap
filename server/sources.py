@@ -4,6 +4,10 @@ import hashlib
 import json
 import os
 import re
+from math import ceil
+from threading import Lock
+from time import monotonic
+from urllib.error import HTTPError
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
@@ -58,12 +62,41 @@ def notices(day, prefs):
             out.append(r)
     return sorted(out, key=lambda x: x["issued"], reverse=True)
 
+class ForecastLimited(Exception):
+    def __init__(self, seconds):
+        self.seconds = seconds
+        super().__init__("Forecast provider has limited requests")
+
+
+_retry_at = {}
+_retry_lock = Lock()
+
+
+def read_model(endpoint, args, read):
+    # Weather and marine quotas are separate. A single busy endpoint should not
+    # be contacted by every scheduler tick or block the other reports.
+    with _retry_lock:
+        remaining = _retry_at.get(endpoint, 0) - monotonic()
+    if remaining > 0:
+        raise ForecastLimited(ceil(remaining))
+    try:
+        return read(endpoint, args)
+    except HTTPError as exc:
+        if exc.code != 429:
+            raise
+        header = (exc.headers or {}).get("Retry-After", "")
+        seconds = max(60, min(int(header), 86400)) if re.fullmatch(r"\d{1,6}", header) else 900
+        with _retry_lock:
+            _retry_at[endpoint] = max(_retry_at.get(endpoint, 0), monotonic() + seconds)
+        raise ForecastLimited(seconds) from exc
+
+
 def forecast(day, p, marine=False, beach=False, read=fetch):
     pin = (p["lat"], p["lon"]) if marine or beach else (33.69, -7.38)
     args = dict(latitude=pin[0], longitude=pin[1], timezone=p["zone"], start_date=day, end_date=day, hourly=SEA if marine else FIELDS)
     if not marine:
         args["daily"] = "sunrise,sunset"
-    raw = read(MARINE if marine else WEATHER, args)
+    raw = read_model(MARINE if marine else WEATHER, args, read)
     h = raw["hourly"]
     rows = [{k: v[i] if i < len(v) else None for k,v in h.items() if isinstance(v,list)}
             for i,t in enumerate(h["time"]) if isinstance(t,str) and t.startswith(day+"T")]
@@ -126,7 +159,7 @@ def weather(day, p, read=fetch):
     series = {key: [row.get(key) for row in rows]
               for key in ("time", "temperature_2m", "precipitation_probability", "wind_gusts_10m", "uv_index", "is_day")
               if key in raw["hourly"]}
-    return dict(hourly=series,summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
+    return dict(zone=p["zone"],hourly=series,summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
 
 def swim(day, p, read=fetch):
     evidence = notices(day,p)

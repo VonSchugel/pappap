@@ -15,7 +15,19 @@ class ApiTests(unittest.TestCase):
             with patch.object(main,"store",Store(os.environ["DB_PATH"])):
                 with TestClient(main.app) as client:
                     self.assertEqual(client.get("/v1/preferences").status_code,401)
+                    self.assertEqual(client.get("/v1/status").status_code,401)
+                    self.assertEqual(client.get("/v1/status",headers={"Authorization":"Basic integration-test"}).status_code,401)
                     client.headers.update({"Authorization":"Bearer integration-test"})
+                    status=client.get("/v1/status").json()
+                    self.assertEqual(status["registries"],["Crossref","DataCite"])
+                    self.assertFalse(any(r["updated"] for r in status["reports"]))
+                    self.assertNotIn("integration-test",str(status))
+                    self.assertTrue(client.get("/openapi.json").json()["paths"]["/v1/research"]["post"]["security"])
+                    main.store.generate(status["date"],"tech",main.store.prefs(),registry={"tech":lambda *_:{"gaps":["unconfigured"]}})
+                    status=client.get("/v1/status").json()
+                    tech=next(r for r in status["reports"] if r["kind"]=="tech")
+                    self.assertTrue(tech["updated"])
+                    self.assertEqual(tech["gaps"],1)
                     p=client.get("/v1/preferences").json()
                     p["schedule"]["weather"]["time"]="11:18"
                     self.assertEqual(client.put("/v1/preferences",json=p).status_code,200)

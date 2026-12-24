@@ -1,11 +1,14 @@
 package ma.marqicci.daybook
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -37,9 +40,8 @@ fun referenceKey(ref: JSONObject) = identity(ref.getString("doi").lowercase(Loca
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun ReadingCard(b: Book, date: String, ref: JSONObject, inJournal: Boolean = false) {
-    LocalPages.current
     val id=referenceKey(ref)
-    val entry=b.rows("reference",date).firstOrNull { it.item==id }
+    val entry=LocalPages.current.firstOrNull { it.shelf=="reference" && it.day==date && it.item==id }
     CardBox {
         Text(ref.getString("title"), color=ink, fontSize=19.sp, lineHeight=24.sp, fontFamily=FontFamily.Serif)
         Caption(referenceDetails(ref))
@@ -81,7 +83,6 @@ fun readingMatches(rows: List<Page>, topic: String): List<JSONObject> {
 @Composable fun ResearchSheet(b: Book, date: String, seed: String, close: () -> Unit) {
     val pages=LocalPages.current
     val scope=rememberCoroutineScope()
-    val focus=LocalFocusManager.current
     val connected=!b.connection.getString("url","").isNullOrBlank()
     var topic by rememberSaveable { mutableStateOf(seed.take(200)) }
     var mode by rememberSaveable { mutableStateOf(b.get("meta","","researchMode","auto")) }
@@ -92,9 +93,12 @@ fun readingMatches(rows: List<Page>, topic: String): List<JSONObject> {
     val valid=topic.trim().length in 2..200 && topic.any(Char::isLetterOrDigit)
     fun reset() { response=null; error="" }
     Sheet("Research",close,closeLabel="Close") {
+        val focus=LocalFocusManager.current
         Eyebrow("Reading list · $date",leaf)
         OutlinedTextField(value=topic,onValueChange={if(it.length<=200){topic=it;reset()}},
             enabled=!running, modifier=Modifier.fillMaxWidth(),label={Text("Topic or author")},
+            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+            keyboardActions=KeyboardActions(onDone={ focus.clearFocus() }),
             maxLines=4,supportingText={Text("${topic.length} / 200")})
         if(seed.length>200 && topic==seed.take(200)) Caption("Only the first 200 characters are shown. Edit before searching.")
         if(connected) {

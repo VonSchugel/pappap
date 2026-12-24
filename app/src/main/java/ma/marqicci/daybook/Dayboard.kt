@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
@@ -181,16 +182,18 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
             }
             if (error.isNotBlank()) Caption(error)
             if (hours.any { it.hasReading }) {
-                val start = if (day == today) LocalTime.now(zone).hour else 8
-                key(day, direct, zone.id, useCache) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
+                val displayZone = if (useCache) zone else forecastZone(report, zone)
+                val start = if (day == LocalDate.now(displayZone)) LocalTime.now(displayZone).hour else 8
+                if (displayZone != zone) Caption("Forecast times use ${displayZone.id}, the time zone when this report was published.")
+                key(day, direct, displayZone.id, useCache) { ForecastPlayer(hours, start, DisplayOption.Motion.enabled()) }
                 val stamp = if (useCache) cache?.optString("updated") else report?.optString("updated")
-                val fetched = runCatching { Instant.parse(stamp).atZone(zone) }.getOrNull()
+                val fetched = runCatching { Instant.parse(stamp).atZone(displayZone) }.getOrNull()
                 if (!direct && report?.optBoolean("demo") == true) Caption("Illustrative demo forecast")
                 else {
                     val source = if (useCache) "Downloaded" else "Published"
                     val whenRead = fetched?.let { nice(it.toLocalDate(), "MMM d") + " · " + it.toLocalTime().withSecond(0).withNano(0) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Caption(listOfNotNull(source, whenRead, zone.id).joinToString(" · ")) }
+                        Box(Modifier.weight(1f)) { Caption(listOfNotNull(source, whenRead, displayZone.id).joinToString(" · ")) }
                         Web("Open-Meteo", "https://open-meteo.com/")
                     }
                 }
@@ -249,6 +252,8 @@ private fun forecastWaitMessage(epoch:Long,zone:ZoneId):String {
 @Composable private fun TemperatureTrace(hours: List<ForecastHour>, index: Int, motion: Boolean, select: (Int) -> Unit) {
     val accent = leaf
     val guide = muted.copy(alpha = .35f)
+    val missing = muted
+    val showRain = hours.any { it.rain != null }
     val numbers = hours.mapNotNull { it.celsius }
     val low = numbers.minOrNull() ?: 0.0
     val high = numbers.maxOrNull() ?: 0.0
@@ -259,7 +264,8 @@ private fun forecastWaitMessage(epoch:Long,zone:ZoneId):String {
     val summary = if (numbers.isEmpty()) "No temperature readings" else "Temperature range ${low.roundToInt()} to ${high.roundToInt()} degrees Celsius"
     val choose by rememberUpdatedState(select)
     Canvas(Modifier.fillMaxWidth().height(48.dp).semantics {
-        contentDescription = summary + ". Select forecast hour. " + hours[index].time
+        contentDescription = "$summary. Select forecast hour."
+        stateDescription = hours[index].spokenReading()
         if (hours.size > 1) {
             progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..hours.lastIndex.toFloat(), hours.size - 2)
             setProgress { choose(it.roundToInt().coerceIn(hours.indices)); true }
@@ -277,8 +283,15 @@ private fun forecastWaitMessage(epoch:Long,zone:ZoneId):String {
             (size.height - pad - (value - low) / (high - low) * (size.height - 2 * pad)).toFloat()
         drawLine(guide, Offset(pad, size.height - 1f), Offset(size.width - pad, size.height - 1f))
         val bar = ((size.width - 2 * pad) * 2400f / duration).coerceAtMost(11.dp.toPx())
-        hours.forEach { hour ->
-            val probability = hour.rain ?: return@forEach
+        if (showRain) hours.forEach { hour ->
+            val probability = hour.rain
+            if (probability == null) {
+                val cx = x(position(hour.time))
+                val half = minOf(bar / 2, 3.dp.toPx())
+                drawLine(missing, Offset(cx - half, size.height - pad),
+                    Offset(cx + half, size.height - pad), 2.dp.toPx(), StrokeCap.Round)
+                return@forEach
+            }
             val h = size.height * probability / 100f
             drawRect(Color(0xff539bb5).copy(alpha = .42f),
                 Offset(x(position(hour.time)) - bar/2, size.height - h), Size(bar, h))

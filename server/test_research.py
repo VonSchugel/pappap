@@ -50,6 +50,16 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(result["steps"][0]["status"], "unavailable")
         self.assertFalse(result["fallback"])
 
+    def test_multilingual_dataset_intent_preserves_explicit_modes(self):
+        for query in ("temperature data", "mesures de température", "donne\u0301es météo",
+                      "البيانات المناخية", "القياسات الحرارية"):
+            with self.subTest(query=query):
+                self.assertEqual(r.plan(query, "auto"), [r.DATACITE])
+                self.assertEqual(r.plan(query, "works"), [r.CROSSREF])
+                self.assertEqual(r.plan(query, "both"), [r.CROSSREF, r.DATACITE])
+        self.assertEqual(r.plan("metadata systems", "auto"), [r.CROSSREF])
+        self.assertEqual(r.plan("metadata systems", "datasets"), [r.DATACITE])
+
     def test_combines_ranks_deduplicates_and_limits(self):
         def read(source, query):
             return (works(work(), work("10.1234/bar", "Measurements"), work("10.1234/baz"))

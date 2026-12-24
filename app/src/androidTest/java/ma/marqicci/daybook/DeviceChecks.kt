@@ -281,7 +281,7 @@ class DeviceChecks {
         ui.waitUntil(10000){b.ready.value}
         val day=today(b.prefs())
         val zone=b.prefs().getString("zone")
-        val hourly=JSONObject("""{"time":["${day}T06:00","${day}T07:00"],"temperature_2m":[8,12],"precipitation_probability":[0,42]}""")
+        val hourly=JSONObject("""{"time":["${day}T06:00","${day}T07:00","${day}T08:00"],"temperature_2m":[8,12,13],"precipitation_probability":[0,42,null]}""")
         val cache=Page("forecast",day.toString(),zone,JSONObject().put("hourly",hourly).put("updated",Instant.now().toString()).toString())
         val previous=b.rows("display")+b.rows("forecast",day.toString()).filter { it.item==zone }
         try {
@@ -298,12 +298,17 @@ class DeviceChecks {
             ui.onNodeWithText("Connect to Open-Meteo").performScrollTo().performClick()
             ui.onNodeWithText("Done").performClick()
             ui.onNodeWithText("Play forecast").assertDoesNotExist()
-            if (ui.onNodeWithContentDescription("Previous hour").fetchSemanticsNode().config.contains(SemanticsProperties.Disabled))
-                ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
-            else {
-                ui.onNodeWithContentDescription("Previous hour").performScrollTo().performClick()
-                ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
-            }
+            val trace=ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            trace.performSemanticsAction(SemanticsActions.SetProgress){it(2f)}
+            ui.onNodeWithText("Rain unavailable").assertExists()
+            Assert.assertTrue(trace.fetchSemanticsNode().config[SemanticsProperties.StateDescription].contains("Rain unavailable"))
+            trace.performSemanticsAction(SemanticsActions.SetProgress){it(0f)}
+            ui.onNodeWithText("Rain 0%").assertExists()
+            Assert.assertTrue(trace.fetchSemanticsNode().config[SemanticsProperties.StateDescription].contains("Rain 0%"))
+            ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Previous hour").performScrollTo().performClick()
+            ui.onNodeWithText("8°C").assertExists()
+            ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
             ui.onNodeWithText("12°C").assertExists()
             ui.onNodeWithText("Rain 42%").assertExists()
             ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().performClick()
@@ -325,6 +330,11 @@ class DeviceChecks {
         Assert.assertEquals(day.toString(),query.getQueryParameter("start_date"))
         Assert.assertEquals(day.toString(),query.getQueryParameter("end_date"))
         val demo=org.json.JSONArray(ctx.assets.open("demo.json").bufferedReader().use { it.readText() }).getJSONObject(0)
+        val current=ZoneId.of("Europe/Paris")
+        val published=JSONObject().put("zone","Africa/Casablanca")
+        Assert.assertEquals("Africa/Casablanca",forecastZone(published,current).id)
+        Assert.assertEquals(current,forecastZone(JSONObject(),current))
+        Assert.assertEquals(current,forecastZone(published.put("demo",true),current))
         Assert.assertEquals(24,reportedHours(demo,day).size)
         Assert.assertEquals(8.0,reportedHours(demo,day).first().celsius!!,0.01)
     }
@@ -363,6 +373,10 @@ class DeviceChecks {
             val week=writingWeek(b.state.value,date)
             Assert.assertEquals(3,week.single {it.day==other}.count)
             Assert.assertEquals(1,readingMatches(b.state.value,"feedback Lee").size)
+            Assert.assertTrue(readingMatches(b.state.value,"feedback Lee",setOf(id)).isEmpty())
+            val status=JSONObject().put("source","Crossref").put("count",0)
+            Assert.assertEquals("Crossref · busy",registrySummary(status.put("status","busy")))
+            Assert.assertEquals("Crossref · live · 0 found",registrySummary(status.put("status","live")))
             Assert.assertEquals(1,weekDates(date).first().dayOfWeek.value)
             openJournal()
             ui.onNodeWithText("Research").performScrollTo().performClick()
@@ -379,6 +393,9 @@ class DeviceChecks {
             Assert.assertTrue(b.markdown(date.toString()).contains("https://doi.org/10.1234/demo"))
             ui.onNodeWithContentDescription(nice(other,"EEEE, MMMM d")+", 3 words, 1 reference, 0 questions")
                 .performScrollTo().performClick()
+            ui.onNodeWithText("Measure motor torque").assertExists()
+            ui.onNodeWithTag("nav-0").performClick()
+            ui.onNodeWithTag("nav-3").performClick()
             ui.onNodeWithText("Measure motor torque").assertExists()
             ui.onNodeWithText("Research").performScrollTo()
             capture("week")

@@ -17,6 +17,34 @@ import sources as s
 
 
 class SourceRecovery(unittest.TestCase):
+    def test_sparse_forecast_does_not_fill_temperatures_or_infer_changes_across_gaps(self):
+        hourly = {"time": [D+"T08:00", D+"T15:00", D+"T16:00"],
+                  "temperature_2m": [12, 19, 20], "wind_gusts_10m": [47, 10, 41],
+                  "precipitation_probability": [None, 105, 60]}
+        report = s.weather(D, prefs(), lambda url, *_: {"hourly": hourly} if url == s.WEATHER else {})
+        self.assertEqual(report["blocks"][0]["lines"], ["16:00 · Gusts strengthen"])
+        self.assertEqual(report["hourly"]["precipitation_probability"], [None, None, 60])
+        self.assertIn("20:00 unknown", report["summary"])
+        self.assertTrue(any("hours" in gap for gap in report["gaps"]))
+
+    def test_forecast_respects_short_and_repeated_casablanca_hours(self):
+        for day, hours in [("2026-03-22", [0, 1, *range(3, 24)]),
+                           ("2026-09-20", [0, 1, *range(1, 24)])]:
+            with self.subTest(day=day):
+                hourly = {"time": [f"{day}T{h:02}:00" for h in hours],
+                          "temperature_2m": [20] * len(hours),
+                          "wind_gusts_10m": [10, 10] + [45] * (len(hours)-2),
+                          "precipitation_probability": [0] * len(hours), "uv_index": [0] * len(hours)}
+                read = lambda url, *_: {"hourly": hourly} if url == s.WEATHER else {}
+                report = s.weather(day, prefs(), read)
+                self.assertFalse(any("hours" in gap for gap in report["gaps"]))
+                self.assertEqual(report["blocks"][0]["lines"], [f"{hours[2]:02}:00 · Gusts strengthen"])
+                if len(hours) == 25:
+                    hourly["time"].pop(1)
+                    report = s.weather(day, prefs(), read)
+                    self.assertTrue(any("hours" in gap for gap in report["gaps"]))
+                    self.assertNotIn("Gusts strengthen", report["summary"])
+
     def test_missing_hourly_reading_does_not_announce_improvement(self):
         def read(url, args=None):
             if url != s.WEATHER:
@@ -84,6 +112,17 @@ class PublicationRecovery(unittest.TestCase):
         temp=TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.store=Store(Path(temp.name)/"qa.sqlite")
+
+    def test_daylight_alone_cannot_replace_saved_weather(self):
+        hourly = {"time": [D+"T08:00"], "temperature_2m": [18], "is_day": [1]}
+        read = lambda url, *_: {"hourly": hourly} if url == s.WEATHER else {}
+        registry = {"weather": lambda day, p: s.weather(day, p, read)}
+        saved = self.store.generate(D, "weather", prefs(), registry=registry)
+        for missing in (None, float("nan"), float("inf"), False):
+            hourly["temperature_2m"] = [missing]
+            with self.assertRaises(ValueError):
+                self.store.generate(D, "weather", prefs(), force=True, registry=registry)
+            self.assertEqual(self.store.day(D), [saved])
 
     def test_casablanca_full_year_and_september_offset_change(self):
         zone=ZoneInfo("Africa/Casablanca")

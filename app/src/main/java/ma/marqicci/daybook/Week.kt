@@ -54,6 +54,7 @@ fun agendaWeek(items: Collection<ActivityTime>, date: LocalDate) = weekDates(dat
     val fill=if(writing) Color(0xff88cebb) else leaf
     val active=if(writing) Color(0xffffd58c) else MaterialTheme.colorScheme.tertiary
     val type=if(writing) Color(0xffe2f1e9) else ink
+    val hasResearch=writing && days.any { it.references>0 || it.questions>0 }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
         days.forEach { data ->
             val current=selected==data.day
@@ -78,6 +79,14 @@ fun agendaWeek(items: Collection<ActivityTime>, date: LocalDate) = weekDates(dat
                 }
                 Text(data.day.dayOfMonth.toString(),fontFamily=FontFamily.Monospace,
                     color=if(current) active else type,fontSize=12.sp)
+                if (hasResearch) {
+                    Row(Modifier.height(16.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                        val tint=if(current) active else fill
+                        if(data.references>0) Mark(R.drawable.ic_research,Modifier.size(13.dp),tint)
+                        if(data.questions>0) Text("?",color=tint,fontSize=11.sp,lineHeight=13.sp)
+                    }
+                }
             }
         }
     }
@@ -104,7 +113,10 @@ fun agendaWeek(items: Collection<ActivityTime>, date: LocalDate) = weekDates(dat
                 }
             }
             WeekBars(days,date,true,open)
-            Text("${days.sumOf { it.count }} this week · ${data.references.label("saved source")} · ${data.questions.label("question")}",
+            Text("${days.sumOf { it.count }.label("word")} this week",
+                color=mint,fontSize=12.sp,lineHeight=17.sp)
+            if (days.any { it.references>0 || it.questions>0 }) Text(
+                nice(date,"MMM d")+" · ${data.references.label("saved source")} · ${data.questions.label("question")}",
                 color=mint,fontSize=12.sp,lineHeight=17.sp)
         }
     }

@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import re
-from math import ceil
+from math import ceil, isfinite
 from threading import Lock
 from time import monotonic
 from urllib.error import HTTPError
@@ -91,6 +91,17 @@ def read_model(endpoint, args, read):
         raise ForecastLimited(seconds) from exc
 
 
+def measurement(key, value):
+    if type(value) not in (int, float) or not isfinite(value):
+        return None
+    if key in ("precipitation_probability", "relative_humidity_2m") and not 0 <= value <= 100:
+        return None
+    if key in ("wind_gusts_10m", "wind_speed_10m", "uv_index", "precipitation") and value < 0:
+        return None
+    if key == "is_day" and value not in (0, 1):
+        return None
+    return value
+
 def forecast(day, p, marine=False, beach=False, read=fetch):
     pin = (p["lat"], p["lon"]) if marine or beach else (33.69, -7.38)
     args = dict(latitude=pin[0], longitude=pin[1], timezone=p["zone"], start_date=day, end_date=day, hourly=SEA if marine else FIELDS)
@@ -98,9 +109,18 @@ def forecast(day, p, marine=False, beach=False, read=fetch):
         args["daily"] = "sunrise,sunset"
     raw = read_model(MARINE if marine else WEATHER, args, read)
     h = raw["hourly"]
-    rows = [{k: v[i] if i < len(v) else None for k,v in h.items() if isinstance(v,list)}
-            for i,t in enumerate(h["time"]) if isinstance(t,str) and t.startswith(day+"T")]
-    if not rows or not any(isinstance(n,(int,float)) for row in rows for n in row.values()):
+    fields = args["hourly"].split(",")
+    rows = []
+    for i, stamp in enumerate(h["time"]):
+        if not isinstance(stamp, str) or not re.fullmatch(day+r"T(?:[01]\d|2[0-3]):00", stamp):
+            continue
+        row = {"time": stamp}
+        for key in fields:
+            values = h.get(key)
+            if isinstance(values, list):
+                row[key] = measurement(key, values[i]) if i < len(values) else None
+        rows.append(row)
+    if not any(row.get(key) is not None for row in rows for key in fields if key != "is_day"):
         raise ValueError("No forecast values for selected date")
     return raw, rows
 
@@ -125,13 +145,30 @@ def vigilance(day, marine, read):
     except Exception:
         return ["Current DGM bulletin unavailable or outside its validity date."], False
 
+def local_hours(day, zone):
+    # Walk real hours between local midnights, including a repeated hour or skipping a clock jump.
+    start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(zone))
+    end = (start + timedelta(days=1)).astimezone(timezone.utc)
+    tick = start.astimezone(timezone.utc)
+    while tick < end:
+        yield tick.astimezone(start.tzinfo).strftime("%Y-%m-%dT%H:%M")
+        tick += timedelta(hours=1)
+
 def weather(day, p, read=fetch):
     raw, rows = forecast(day,p,read=read)
     thresholds = [("precipitation_probability",50,"Rain becomes more likely","Rain chance eases"),
                   ("wind_gusts_10m",35,"Gusts strengthen","Gusts ease"),
                   ("uv_index",3,"UV rises above the planning threshold","UV eases")]
-    changes, previous = [], {}
+    expected = list(local_hours(day, p["zone"]))
+    observed = [row["time"] for row in rows]
+    # A single sample at a repeated hour cannot be assigned to either occurrence.
+    adjacent = {(a,b) for a,b in zip(expected, expected[1:])
+                if observed.count(a) == expected.count(a) and observed.count(b) == expected.count(b)}
+    changes, previous, last = [], {}, None
     for r in rows:
+        if (last, r["time"]) not in adjacent:
+            previous.clear()
+        last = r["time"]
         changed = []
         for key,limit,rising,easing in thresholds:
             value = r.get(key)
@@ -141,8 +178,9 @@ def weather(day, p, read=fetch):
             previous[key] = above
         if changed:
             changes.append(r["time"][11:]+" · "+", ".join(changed))
-    at = lambda hour: min(rows, key=lambda r:abs(int(r["time"][11:13])-hour))
-    summary = "Morning around %s, afternoon %s and evening %s." % tuple(val(at(h),"temperature_2m","°C") for h in (8,15,20))
+    by_clock = {r["time"][11:]: r for r in rows}
+    summary = " · ".join(clock+" "+val(by_clock.get(clock, {}), "temperature_2m", "°C")
+                         for clock in ("08:00", "15:00", "20:00")) + "."
     if changes:
         summary += " "+changes[0]+"."
     warnings = [r for r in notices(day,p) if r["kind"]=="weather"]
@@ -151,6 +189,11 @@ def weather(day, p, read=fetch):
         hourly.append(f"{r['time'][11:]}   {val(r,'temperature_2m','°C')} · feels {val(r,'apparent_temperature','°C')}\nRain {val(r,'precipitation_probability','%')} · {val(r,'precipitation',' mm')} | Wind {direction(r.get('wind_direction_10m'))} {val(r,'wind_speed_10m',' km/h')} · gust {val(r,'wind_gusts_10m',' km/h')}\nHumidity {val(r,'relative_humidity_2m','%')} · UV {val(r,'uv_index')}")
     official,ok = vigilance(day,False,read)
     gaps = [] if ok else ["DGM warning coverage unverified for Mohammedia"]
+    if observed != expected:
+        gaps.append("Forecast hours missing or out of sequence")
+    if any(row.get(key) is None for row in rows
+           for key in ("temperature_2m", "precipitation_probability", "wind_gusts_10m", "uv_index")):
+        gaps.append("Some hourly temperature, rain, gust or UV readings unavailable")
     daily = raw.get("daily") or {}
     daylight = [next(iter(daily.get(key) or []), None) for key in ("sunrise","sunset")]
     if not all(daylight):
@@ -158,7 +201,7 @@ def weather(day, p, read=fetch):
     # Keep numeric measurements alongside the established, human-readable report.
     series = {key: [row.get(key) for row in rows]
               for key in ("time", "temperature_2m", "precipitation_probability", "wind_gusts_10m", "uv_index", "is_day")
-              if key in raw["hourly"]}
+              if isinstance(raw["hourly"].get(key), list)}
     return dict(zone=p["zone"],hourly=series,summary=summary,gaps=gaps,blocks=[block("Changes for outdoor plans",*(changes or ["No threshold crossings in the available hours."])),block("Daylight",f"Sunrise {daylight[0] or 'unknown'} · Sunset {daylight[1] or 'unknown'}"),block("Official warnings",*official,*[r["text"]+" · "+r["issued"] for r in warnings]),block("Hourly forecast",*hourly),block("Forecast record",f"Forecast valid {rows[0]['time']} to {rows[-1]['time']} · {p['zone']}","Model issue time unavailable from the blended endpoint.")],links=[link("Open-Meteo forecast","https://open-meteo.com/en/docs"),link("DGM vigilance",DGM+"/vigilance/generale")]+[link("Official warning",r["source"]) for r in warnings])
 
 def swim(day, p, read=fetch):

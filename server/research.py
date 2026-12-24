@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from html import unescape
 from threading import BoundedSemaphore, Lock
+from unicodedata import normalize
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -91,7 +92,8 @@ def records(source, payload):
 
 
 def plan(query, mode):
-    dataset = re.search(r"\b(datasets?|data sets?|measurements?|données|بيانات|قياسات)\b", query, re.I)
+    dataset = re.search(r"\b(data|datasets?|measurements?|données|mesures|(?:ال)?(?:بيانات|قياسات))\b",
+                        normalize("NFC", query), re.I)
     if mode == "both":
         return [CROSSREF, DATACITE]
     return [DATACITE if mode == "datasets" or (mode == "auto" and dataset) else CROSSREF]
@@ -189,7 +191,7 @@ class Research:
         return [batches[source] for source in sources]
 
     def search(self, query, mode="auto", limit=6):
-        query = " ".join(query.split())
+        query = normalize("NFC", " ".join(query.split()))
         deadline = self.clock() + self.budget
         sources = plan(query, mode)
         batches = self._run(sources, query, deadline)

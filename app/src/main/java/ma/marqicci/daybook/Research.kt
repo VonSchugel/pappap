@@ -70,14 +70,21 @@ fun referenceKey(ref: JSONObject) = identity(ref.getString("doi").lowercase(Loca
     }
 }
 
-fun readingMatches(rows: List<Page>, topic: String): List<JSONObject> {
+fun readingMatches(rows: List<Page>, topic: String, shown: Set<String> = emptySet()): List<JSONObject> {
     val words=topic.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     return rows.asSequence().filter { it.shelf=="reference" }
         .sortedByDescending { it.day }.map { JSONObject(it.body) }
-        .distinctBy(::referenceKey).filter { item ->
+        .filterNot { referenceKey(it) in shown }.distinctBy(::referenceKey).filter { item ->
             val search=item.optString("title")+" "+referenceDetails(item)+" "+item.optString("doi")
             words.all { search.contains(it, ignoreCase=true) }
         }.take(8).toList()
+}
+
+fun registrySummary(step: JSONObject): String {
+    val status = step.optString("status")
+    val count = if (status in listOf("live", "cached", "stale")) "${step.optInt("count")} found" else ""
+    return listOf(step.optString("source"), status, count, step.optString("retrieved").take(10))
+        .filter(String::isNotBlank).joinToString(" · ")
 }
 
 @Composable fun ResearchSheet(b: Book, date: String, seed: String, close: () -> Unit) {
@@ -89,7 +96,8 @@ fun readingMatches(rows: List<Page>, topic: String): List<JSONObject> {
     var running by remember { mutableStateOf(false) }
     var response by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf("") }
-    val local=remember(pages,topic) { readingMatches(pages,topic) }
+    val hits=remember(response) { response?.arr("results")?.objects().orEmpty() }
+    val local=remember(pages,topic,hits) { readingMatches(pages,topic,hits.map(::referenceKey).toSet()) }
     val valid=topic.trim().length in 2..200 && topic.any(Char::isLetterOrDigit)
     fun reset() { response=null; error="" }
     Sheet("Research",close,closeLabel="Close") {
@@ -141,16 +149,15 @@ fun readingMatches(rows: List<Page>, topic: String): List<JSONObject> {
         if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
         val report=response
         if(report!=null) {
-            if(report.optBoolean("fallback")) Caption("No leads from the first registry. Tried the other source.")
-            report.arr("steps").objects().forEach { step ->
-                val stamp=step.optString("retrieved").take(10)
-                Caption(listOf(step.optString("source"),step.optString("status"),
-                    step.optInt("count").toString()+" found",stamp).filter { it.isNotBlank() }.joinToString(" · "))
-            }
-            val hits=report.arr("results").objects()
-            if(report.optBoolean("degraded")) Caption("Coverage incomplete. Check source status and retrieval dates.")
-            if(hits.isEmpty()) Caption("No online results to show. Try a shorter topic or a different source.")
-            else {
+            Eyebrow("Registry search")
+            if(report.optBoolean("fallback")) Caption("Tried the second registry after the first returned no usable leads.")
+            report.arr("steps").objects().forEach { step -> Caption(registrySummary(step)) }
+            val incomplete=report.optBoolean("degraded")
+            if(hits.isEmpty()) {
+                Caption(if(incomplete) "Search incomplete. Try again later or choose another registry."
+                    else "No online matches. Try a shorter topic or a different source.")
+            } else {
+                if(incomplete) Caption("Coverage incomplete. Check source status and retrieval dates.")
                 Caption("Ranked by title and author matches. Open the original to check the evidence.")
                 hits.forEach { ref -> key(referenceKey(ref)) { ReadingCard(b,date,ref) } }
             }

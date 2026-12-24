@@ -27,6 +27,14 @@ import kotlin.math.roundToInt
 
 private fun Double.reading() = String.format(Locale.ROOT, "%.1f", this).removeSuffix(".0")
 
+fun ForecastHour.spokenReading() = listOf(
+    time.toString(),
+    celsius?.let { "${it.roundToInt()} degrees Celsius" } ?: "Temperature unavailable",
+    rain?.let { "Rain $it%" } ?: "Rain unavailable",
+    gust?.let { "Gust ${it.reading()} km/h" } ?: "Gust unavailable",
+    uv?.let { "UV ${it.reading()}" } ?: "UV unavailable"
+).joinToString(", ")
+
 @Composable fun CoastForecast(hour: ForecastHour, motion: Boolean) {
     val wet = (hour.rain ?: 0) / 100f
     val sky = when (hour.daylight) {
@@ -39,9 +47,9 @@ private fun Double.reading() = String.format(Locale.ROOT, "%.1f", this).removeSu
         false -> Color(0xff706896)
         null -> Color(0xff98babe)
     }
-    val top by animateColorAsState(lerp(sky, Color(0xff364864), wet),
+    val top by animateColorAsState(if (hour.rain == null) Color(0xff435865) else lerp(sky, Color(0xff364864), wet),
         if (motion) tween(500) else snap(), label = "Sky")
-    val bottom by animateColorAsState(lerp(horizon, Color(0xff7da6b4), wet),
+    val bottom by animateColorAsState(if (hour.rain == null) Color(0xff9aafb5) else lerp(horizon, Color(0xff7da6b4), wet),
         if (motion) tween(500) else snap(), label = "Horizon")
     val hourPart by animateFloatAsState(hour.time.toSecondOfDay() / 86400f,
         if (motion) tween(500) else snap(), label = "Time of day")
@@ -129,7 +137,7 @@ private fun Double.reading() = String.format(Locale.ROOT, "%.1f", this).removeSu
             Eyebrow("$phase · ${hour.time}", Color(0xffbfece8))
             Text(hour.celsius?.roundToInt()?.let { "$it°C" } ?: "—", color=Color.White,
                 fontFamily=FontFamily.Serif, fontSize=38.sp, lineHeight=42.sp)
-            Text("Rain " + (hour.rain?.let { "$it%" } ?: "—"), color=Color.White, fontSize=14.sp)
+            Text(hour.rain?.let { "Rain $it%" } ?: "Rain unavailable", color=Color.White, fontSize=14.sp)
             val extra = listOfNotNull(hour.gust?.let { "Gust ${it.reading()} km/h" },
                 hour.uv?.let { "UV ${it.reading()}" })
             if (extra.isNotEmpty()) Text(extra.joinToString(" · "), color=Color(0xffdaeeef),
@@ -142,19 +150,20 @@ private fun Double.reading() = String.format(Locale.ROOT, "%.1f", this).removeSu
 @Composable fun ForecastJumps(hours: List<ForecastHour>, index: Int, select: (Int) -> Unit) {
     val cues = remember(hours) { forecastCues(hours) }
     if (cues.isNotEmpty()) {
-        Caption("First forecast hour at each threshold")
+        Caption("First hour at each threshold")
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             cues.forEach { cue ->
                 val time = hours[cue.index].time
                 FilterChip(selected=index==cue.index, onClick={select(cue.index)},
+                    leadingIcon={ Mark(cue.icon, Modifier.size(16.dp)) },
                     label={Text("${cue.label} · $time", fontSize=12.sp)},
                     modifier=Modifier.semantics { contentDescription="Jump to ${cue.label} at $time" })
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp),
-        verticalAlignment=Alignment.CenterVertically) {
-        Caption("Line · °C")
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if (hours.any { it.celsius != null }) Caption("Line · °C")
         if (hours.any { it.rain != null }) Caption("Bars · rain chance")
+        if (hours.any { it.rain != null } && hours.any { it.rain == null }) Caption("Dash · rain unavailable")
     }
 }

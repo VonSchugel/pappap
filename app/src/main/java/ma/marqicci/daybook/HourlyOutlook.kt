@@ -6,6 +6,7 @@ import org.threeten.bp.Instant
 import org.threeten.bp.LocalDate
 import org.threeten.bp.LocalDateTime
 import org.threeten.bp.LocalTime
+import org.threeten.bp.ZoneId
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -16,13 +17,20 @@ data class ForecastHour(
     val hasReading get() = celsius != null || rain != null || gust != null || uv != null
 }
 
-data class ForecastCue(val index: Int, val label: String)
+data class ForecastCue(val index: Int, val label: String, val icon: Int)
+
+// Published wall times belong to the zone used for the report, even after a settings change.
+fun forecastZone(report: JSONObject?, current: ZoneId): ZoneId {
+    val id = report?.optString("zone").orEmpty()
+    return if (id.isBlank() || report?.optBoolean("demo") == true) current
+        else runCatching { ZoneId.of(id) }.getOrDefault(current)
+}
 
 // First qualifying samples in the selected day, never interpolate across missing hours.
 fun forecastCues(hours: List<ForecastHour>) = listOf(
-    ForecastCue(hours.indexOfFirst { (it.rain ?: -1) >= 50 }, "Rain ≥50%"),
-    ForecastCue(hours.indexOfFirst { (it.gust ?: -1.0) >= 35 }, "Gust ≥35 km/h"),
-    ForecastCue(hours.indexOfFirst { (it.uv ?: -1.0) >= 3 }, "UV ≥3")
+    ForecastCue(hours.indexOfFirst { (it.rain ?: -1) >= 50 }, "Rain ≥50%", R.drawable.ic_rain),
+    ForecastCue(hours.indexOfFirst { (it.gust ?: -1.0) >= 35 }, "Gust ≥35 km/h", R.drawable.ic_gust),
+    ForecastCue(hours.indexOfFirst { (it.uv ?: -1.0) >= 3 }, "UV ≥3", R.drawable.ic_sun)
 ).filter { it.index >= 0 }.sortedBy { it.index }
 
 private fun JSONObject.numberAt(key: String, i: Int): Double? =

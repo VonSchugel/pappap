@@ -120,7 +120,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
         finally{busy=false}
     }
     LaunchedEffect(Unit){Bells.reset(b.ctx)}
-    fun select(t:Int){tab=t;detail=null;message="";if(t==3)dayOverride=null}
+    fun select(t:Int){tab=t;detail=null;message=""}
     BackHandler(enabled=detail!=null || tab!=0){if(detail!=null)detail=null else select(0)}
     val tabs=listOf("Today","Schedule","Tech Brief","Journal")
     val fatal by b.error.collectAsState()
@@ -172,7 +172,7 @@ private val tabIcons=listOf(R.drawable.ic_today,R.drawable.ic_calendar,R.drawabl
                             {old->dayOverride=old;tab=3},{old,id->dayOverride=old;detail=id},{customize=true})
                         tab==1->Schedule(b){message=it}
                         tab==2->Brief(b,day){sync("tech")}
-                        else->Journal(b,day,{dayOverride=it.toString()},{detail=it}){message=it}
+                        else->Journal(b,day,{dayOverride=if(it==current)null else it.toString()},{detail=it}){message=it}
                     }
                 }}
             }

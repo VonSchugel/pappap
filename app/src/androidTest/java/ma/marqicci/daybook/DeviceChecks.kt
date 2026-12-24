@@ -366,7 +366,9 @@ class DeviceChecks {
             Assert.assertEquals(1,weekDates(date).first().dayOfWeek.value)
             openJournal()
             ui.onNodeWithText("Research").performScrollTo().performClick()
-            ui.onNodeWithText("Topic or author").performTextReplacement("motor").performImeAction()
+            val field=ui.onNodeWithText("Topic or author")
+            field.performTextReplacement("motor")
+            field.performImeAction()
             ui.waitForIdle()
             ui.onNodeWithText("Add to entry").performScrollTo().assertIsDisplayed().performClick()
             ui.waitUntil(5000) { b.get("reference",date.toString(),id).isNotBlank() && b.saved.value>=b.queued }

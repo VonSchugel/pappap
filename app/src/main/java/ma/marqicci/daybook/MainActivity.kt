@@ -61,8 +61,11 @@ class MainActivity:ComponentActivity(){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
     }
 }
-@Composable fun Sheet(title:String,close:()->Unit,closeLabel:String="Done",content:@Composable ColumnScope.()->Unit){
-    AlertDialog(onDismissRequest=close,title={Heading(title)},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)},confirmButton={Action(closeLabel,close)})
+@Composable fun Sheet(title:String,close:()->Unit,closeLabel:String="Done",scroll:ScrollState=rememberScrollState(),
+                      content:@Composable ColumnScope.()->Unit){
+    AlertDialog(onDismissRequest=close,containerColor=paper,title={Heading(title)},
+        text={Column(Modifier.verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)},
+        confirmButton={Action(closeLabel,close)})
 }
 @Composable fun Web(title:String,url:String){
     val c=LocalContext.current

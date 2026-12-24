@@ -394,6 +394,8 @@ class DeviceChecks {
             ui.onNodeWithContentDescription(nice(other,"EEEE, MMMM d")+", 3 words, 1 reference, 0 questions")
                 .performScrollTo().performClick()
             ui.onNodeWithText("Measure motor torque").assertExists()
+            // The bottom navigation is intentionally hidden while an IME is visible.
+            ui.waitUntil(5000){ui.onAllNodesWithTag("nav-0").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("nav-0").performClick()
             ui.onNodeWithTag("nav-3").performClick()
             ui.onNodeWithText("Measure motor torque").assertExists()
@@ -596,7 +598,26 @@ class DeviceChecks {
             Assert.assertFalse(report.getBoolean("demo"))
             Assert.assertEquals("08:17",report.getString("time"))
             Assert.assertEquals(day,report.getString("day"))
+            openJournal()
+            ui.onNodeWithText("Research").performScrollTo().performClick()
+            val field=ui.onNodeWithText("Topic or author")
+            field.performTextReplacement("motor study")
+            field.performImeAction()
+            ui.onNodeWithText("Search online").performScrollTo().performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithText("Edit search").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText("Tried a second registry.").assertExists()
+            ui.onNodeWithText("Add to entry").performScrollTo().performClick()
+            val id=referenceKey(source)
+            ui.waitUntil(5000){b.get("reference",day,id).isNotBlank() && b.saved.value>=b.queued}
+            ui.onAllNodes(hasAnyAncestor(isDialog()) and hasText("Motor study fixture")).assertCountEquals(1)
+            ui.onNodeWithText("In entry").assertIsNotEnabled()
+            capture("lookup",dialog=true)
+            ui.onNodeWithText("Edit search").performScrollTo().performClick()
+            ui.onNodeWithText("motor study").assertExists()
+            ui.onNodeWithText("Close").performClick()
             b.connection.edit().remove("url").remove("key").commit()
+            Assert.assertTrue(b.markdown(day).contains(source.getString("url")))
+            Assert.assertTrue(JSONObject(b.get("reference",day,id)).getString("retrieved").isNotBlank())
             Assert.assertTrue(b.reports(day).any { it.getString("kind")=="tech" && !it.getBoolean("demo") })
         } finally { b.connection.edit().remove("url").remove("key").commit() }
     }

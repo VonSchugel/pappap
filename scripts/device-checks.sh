@@ -139,5 +139,8 @@ trap 'kill "$api_pid" 2>/dev/null || true; run_adb reverse --remove tcp:18731 ||
 curl --retry 20 --retry-delay 1 --retry-connrefused --fail --silent -H "Authorization: Bearer $APP_TOKEN" http://127.0.0.1:18731/v1/preferences >/dev/null
 run_adb reverse tcp:18731 tcp:18731
 run_case realServerRecoversPendingChanges -e apiToken "$APP_TOKEN"
+if (( !failed )); then
+  run_adb exec-out run-as "$package" cat cache/ui-lookup.png > build/ui-review/lookup.png
+fi
 exit "$failed"
 

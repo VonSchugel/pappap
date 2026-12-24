@@ -70,6 +70,33 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(len(agent.search("motor measurements", "both", 1)["results"]), 1)
         self.assertEqual(result["results"][0]["source"], "DataCite")
 
+    def test_dataset_search_uses_topic_terms_and_keeps_operator_text_literal(self):
+        for query in ["solar energy", "solar energy data", "dataset solar energy"]:
+            self.assertEqual(r.dataset_query(query),
+                             '(titles.title:("solar" AND "energy") OR creators.name:("solar" AND "energy"))')
+        self.assertIn('titles.title:("مناخ")', r.dataset_query("بيانات مناخ"))
+        self.assertIn('titles.title:("météo")', r.dataset_query("données de météo"))
+        self.assertIn('titles.title:("data")', r.dataset_query("data"))
+        self.assertIn('"OR"', r.dataset_query('sun OR +wind*'))
+        self.assertNotIn('*', r.dataset_query('sun OR +wind*'))
+        # A longer passage is too restrictive for an all-words title lookup.
+        self.assertNotIn(" AND ", r.dataset_query("Does temperature change the lifetime of a battery?"))
+
+    def test_equal_score_prefers_a_different_title_but_retains_distinct_dois(self):
+        rows = r.records(r.CROSSREF, works(work("10.1234/v1", "Motor study"),
+                                           work("10.1234/v2", "MOTOR STUDY"),
+                                           work("10.1234/x", "Motor controller")))
+        results = r.rank("motor", [{"items": rows}], 3)
+        self.assertEqual([row["doi"] for row in results], ["10.1234/v1", "10.1234/x", "10.1234/v2"])
+
+    def test_socket_timeout_is_distinct_from_no_results_and_other_failures(self):
+        def slow(*_):
+            raise TimeoutError("private query")
+        report = self.agent(slow).search("private query", "works")
+        self.assertEqual(report["steps"][0]["status"], "timeout")
+        self.assertTrue(report["degraded"])
+        self.assertNotIn("private query", repr(report))
+
     def test_missing_fields_and_unsafe_links(self):
         items = works(None, {}, {"title": "wrong"}, work("https://example.org"), work("10.123/test"),
                       work("10.1234/path?one#part", "<i>Wind</i> &amp; rain"))
@@ -92,7 +119,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertNotIn("private topic", repr(agent.cache))
         self.assertEqual(step()["status"], "cached")
         now[0] += 901
-        self.assertEqual(step("other")["status"], "unavailable")
+        self.assertEqual(step("other")["status"], "timeout")
         self.assertEqual(step()["status"], "stale")
         self.assertEqual(step()["retrieved"], first["retrieved"])
         now[0] += 21600

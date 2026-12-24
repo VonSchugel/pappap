@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import socket
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 from html import unescape
 from threading import BoundedSemaphore, Lock
 from unicodedata import normalize
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -24,19 +25,34 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def dataset_query(query):
+    # DataCite treats bare terms as optional. Short topics should match together
+    # in a title or creator name. Leave longer passages open to partial matches.
+    words = re.findall(r"\w+", normalize("NFC", query))
+    terms = [w for w in words if w.casefold() not in
+             {"dataset", "datasets", "données", "بيانات", "البيانات", "de", "des", "for", "of"}]
+    if terms and terms[-1].casefold() == "data":
+        terms.pop()
+    if not terms:
+        terms = words
+    # Only insert our own operators. User-provided tokens are always quoted.
+    joiner = " AND " if len(terms) <= 4 else " "
+    expression = joiner.join('"' + word + '"' for word in terms)
+    return f"(titles.title:({expression}) OR creators.name:({expression}))"
+
+
 def download(source, query):
     if source == CROSSREF:
         params = {"query.bibliographic": query, "rows": 12,
                   "select": "DOI,title,published,author,type,publisher"}
     else:
-        # Do not pass through the search engine's query-string operators.
-        words = re.findall(r"\w+", query)
-        params = {"query": " ".join('"' + word + '"' for word in words),
+        params = {"query": dataset_query(query),
+                  "fields[dois]": "doi,titles,creators,publicationYear,publisher,types",
                   "page[size]": 12, "resource-type-id": "Dataset"}
     request = Request(SOURCES[source] + "?" + urlencode(params),
                       headers={"User-Agent": "Marqicci/0.5 (https://github.com/VonSchugel/pappap)",
                                "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(request, timeout=5) as response:
+    with build_opener(NoRedirect()).open(request, timeout=8) as response:
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Oversize metadata response")
@@ -107,10 +123,15 @@ def rank(query, batches, limit):
         for position, item in enumerate(batch["items"]):
             tokens = set(re.findall(r"\w+", (item["title"] + " " + item["by"]).casefold()))
             candidates.append((-len(terms & tokens), position, item))
-    unique = {}
-    for _, _, item in sorted(candidates, key=lambda x: x[:2]):
-        unique.setdefault(item["doi"].casefold(), item)
-    return list(unique.values())[:limit]
+    # Keep versions with different DOIs, but surface distinct titles first at
+    # the same score so a family of releases cannot fill the first page.
+    unique, titles = {}, set()
+    for score, _, item in sorted(candidates, key=lambda x: x[:2]):
+        doi, title = item["doi"].casefold(), item["title"].casefold()
+        if doi not in unique:
+            unique[doi] = score, title in titles, item
+            titles.add(title)
+    return [item for _, _, item in sorted(unique.values(), key=lambda x: x[:2])[:limit]]
 
 
 class Research:
@@ -140,6 +161,11 @@ class Research:
                     self.retry[source] = self.clock() + max(1, min(delay, 3600))
                 return self._failure(source, key, "rate limited")
             return self._failure(source, key, "unavailable")
+        except (TimeoutError, socket.timeout):
+            return self._failure(source, key, "timeout")
+        except URLError as exc:
+            status = "timeout" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "unavailable"
+            return self._failure(source, key, status)
         except (OSError, ValueError, KeyError, TypeError, UnicodeError):
             return self._failure(source, key, "unavailable")
         finally:

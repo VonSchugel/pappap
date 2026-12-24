@@ -1,6 +1,8 @@
 package ma.marqicci.daybook
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -8,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
@@ -60,7 +63,8 @@ fun referenceKey(ref: JSONObject) = identity(ref.getString("doi").lowercase(Loca
                     confirmButton={Action("Remove reference"){ b.remove(entry); confirm=false }},
                     dismissButton={Action("Keep"){ confirm=false }})
             } else {
-                TextButton(enabled=entry==null,onClick={ b.put("reference",date,id,ref.toString()) }) {
+                TextButton(enabled=entry==null,onClick={ b.put("reference",date,id,ref.toString()) },
+                    colors=ButtonDefaults.textButtonColors(disabledContentColor=leaf)) {
                     Mark(if(entry==null) R.drawable.ic_plus else R.drawable.ic_check,Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(if(entry==null) "Add to entry" else "In entry")
@@ -100,21 +104,32 @@ fun registrySummary(step: JSONObject): String {
     val local=remember(pages,topic,hits) { readingMatches(pages,topic,hits.map(::referenceKey).toSet()) }
     val valid=topic.trim().length in 2..200 && topic.any(Char::isLetterOrDigit)
     fun reset() { response=null; error="" }
-    Sheet("Research",close,closeLabel="Close") {
+    val scroll=rememberScrollState()
+    val report=response
+    LaunchedEffect(report) { scroll.scrollTo(0) }
+    Sheet("Research",close,closeLabel="Close",scroll=scroll) {
         val focus=LocalFocusManager.current
+        val keyboard=LocalSoftwareKeyboardController.current
+        fun finishTyping() {
+            keyboard?.hide()
+            focus.clearFocus()
+        }
         Eyebrow("Reading list · $date",leaf)
-        OutlinedTextField(value=topic,onValueChange={if(it.length<=200){topic=it;reset()}},
-            enabled=!running, modifier=Modifier.fillMaxWidth(),label={Text("Topic or author")},
-            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
-            keyboardActions=KeyboardActions(onDone={ focus.clearFocus() }),
-            maxLines=4,supportingText={Text("${topic.length} / 200")})
-        if(seed.length>200 && topic==seed.take(200)) Caption("Only the first 200 characters are shown. Edit before searching.")
-        if(connected) {
+        if(report==null) {
+            OutlinedTextField(value=topic,onValueChange={if(it.length<=200){topic=it;reset()}},
+                enabled=!running, modifier=Modifier.fillMaxWidth(),label={Text("Topic or author")},
+                shape=RoundedCornerShape(14.dp),
+                keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+                keyboardActions=KeyboardActions(onDone={ finishTyping() }),
+                maxLines=4,supportingText={Text("${topic.length} / 200")})
+            if(seed.length>200 && topic==seed.take(200)) Caption("Only the first 200 characters are shown. Edit before searching.")
+        }
+        if(connected && report==null) {
             if(!running) {
                 ResearchModes(mode){mode=it;reset()}
                 Caption("Search sends the text above through your server to the selected registries. The rest of your entry stays on this device.")
                 Button(enabled=valid,onClick={
-                    focus.clearFocus()
+                    finishTyping()
                     val query=topic.trim()
                     val choice=mode
                     reset()
@@ -140,18 +155,23 @@ fun registrySummary(step: JSONObject): String {
                             }
                         } finally { running=false }
                     }
-                }) { Text(if(response!=null || error.isNotBlank()) "Search again" else "Search online") }
+                }) { Text(if(error.isNotBlank()) "Search again" else "Search online") }
             } else {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Caption("Checking registries and matching DOIs…")
             }
-        } else Caption("Searching saved references offline. For online search, connect your server in Schedule → Server connection.")
+        } else if(!connected) Caption("Searching this device. For online search, open Schedule → Server connection.")
         if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-        val report=response
         if(report!=null) {
-            Eyebrow("Registry search")
-            if(report.optBoolean("fallback")) Caption("Tried the second registry after the first returned no usable leads.")
-            report.arr("steps").objects().forEach { step -> Caption(registrySummary(step)) }
+            Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp),
+                    verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(topic.trim(),fontSize=20.sp,lineHeight=25.sp,fontFamily=FontFamily.Serif,color=ink)
+                    if(report.optBoolean("fallback")) Caption("Tried a second registry.")
+                    report.arr("steps").objects().forEach { step -> Caption(registrySummary(step)) }
+                    Action("Edit search"){reset()}
+                }
+            }
             val incomplete=report.optBoolean("degraded")
             if(hits.isEmpty()) {
                 Caption(if(incomplete) "Search incomplete. Try again later or choose another registry."

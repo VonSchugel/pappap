@@ -129,13 +129,17 @@ Devpost supplies discovery. Local listings are filtered for Moroccan locations. 
 ## Tests and extension points
 
 ```bash
-python -m pip install -r server/requirements.txt httpx
+python -m pip install -r server/requirements.txt httpx pillow==11.3.0
+python -m unittest discover -s scripts -p 'test_*.py' -v
 PYTHONTZPATH="" python -m unittest discover -s server -p 'test_*.py' -v
 bash gradlew :app:assembleDebug :app:assemblePreview :app:assembleDebugAndroidTest
-bash scripts/device-checks.sh
+# Example for an empty, disposable Android 15 emulator on this serial
+ANDROID_SERIAL=emulator-5554 EXPECTED_API=35 DISPOSABLE_EMULATOR=yes bash scripts/device-checks.sh
 ```
 
-Run the device checks on a fresh disposable emulator. Use a Google APIs image that allows `adb root` for Android 8 (API 26). The script installs the standard app, its test APK and the side-by-side preview. It changes radio and display settings, verifies the device is offline, reopens a journal draft after a force-stop, and connects to a local FastAPI server over ADB for the sync recovery test. The Python dependencies in `server/requirements.txt` must be installed on the test host. [Full test results and live source checks](VERIFICATION.md)
+Use a fresh Linux checkout with Bash, GNU timeout, ADB and a disposable emulator for each sample. Set the serial to that emulator and the expected API to 26 or 35. Android 8 requires a Google APIs image that allows `adb root`. The script refuses a physical serial, existing Marqicci packages and stale output directories. It changes the emulator's radios and display, checks offline behavior across force-stops, launches the separate preview and uses ADB reverse to connect to a disposable FastAPI fixture. Never run this harness against a personal device or notebook.
+
+The [reliability audit](ACTIONS_RELIABILITY.md) explains the test matrix, diagnostics, failure history and physical checks. See the [earlier verification record](VERIFICATION.md) for previous builds and live provider coverage.
 
 The backend registers newsletter sources in `NEWS` and report producers in `REPORTS` in `server/sources.py`. Each report has a kind, title, date, summary, blocks and links. Add its default schedule entry in `app/src/main/assets/defaults.json`. Today renders that shared shape. Source failures are isolated. SQLite uses a unique day/kind and an expiring generation lease for concurrent ticks. Android uses a date/activity delivery ledger. Add a personal recurring activity directly in Schedule.
 

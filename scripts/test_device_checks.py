@@ -121,6 +121,7 @@ class DeviceCheckGuards(unittest.TestCase):
         self.assertIn("-e requireOffline true", launches[0])
         self.assertIn("FAILURES!!!", output)
         self.assertIn("offline precondition failed", output.lower())
+        self.assertTrue(any("cat cache/failure-verifyOfflineTransports.png" in line for line in calls))
 
     def test_adb_disconnect_stops_even_if_output_looks_successful(self):
         calls, output = self.run_harness(disconnect=True)

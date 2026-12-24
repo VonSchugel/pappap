@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.graphics.asAndroidBitmap
 import org.junit.*
 import org.junit.rules.TestName
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.threeten.bp.*
 import org.json.JSONObject
@@ -26,6 +28,24 @@ import org.threeten.bp.format.TextStyle
 class DeviceChecks {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
     @get:Rule val testName=TestName()
+    // Run inside the activity rule. A host screencap after instrumentation
+    // exits can show the launcher instead of the failing dialog.
+    @get:Rule(order=1) val evidence:TestWatcher=object:TestWatcher(){
+        override fun failed(e:Throwable, description:Description){
+            val registry=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            try {
+                val bitmap=checkNotNull(registry.uiAutomation.takeScreenshot())
+                try {
+                    java.io.File(ctx.cacheDir,"failure-${description.methodName}.png").outputStream().use {
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                    }
+                } finally { bitmap.recycle() }
+            } catch (capture:Exception) {
+                System.err.println("Failure screenshot unavailable: $capture")
+                e.addSuppressed(capture)
+            }
+        }
+    }
     val ctx:Context get()=ApplicationProvider.getApplicationContext()
     val sample="An offline premise survives an Android process restart."
     fun openJournal(){ui.waitUntil(10000){ctx.book.ready.value};ui.onNodeWithText("Continue journal",substring=true).performClick()}
@@ -394,6 +414,9 @@ class DeviceChecks {
             assertOffline("before refreshing the cache in")
             ui.onNodeWithText("Offline. Showing the saved forecast.").assertDoesNotExist()
             ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().assertIsDisplayed().performClick()
+            ui.waitUntil(5000){
+                ui.onAllNodesWithText("Offline. Showing the saved forecast.").fetchSemanticsNodes().size==1
+            }
             ui.onNodeWithText("Offline. Showing the saved forecast.").assertExists()
             ui.onNodeWithText("12°C").assertExists()
             Assert.assertEquals(cache.body,b.get("forecast",day.toString(),zone))

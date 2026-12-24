@@ -14,7 +14,58 @@ permissions:
 env:
   PYTHONTZPATH: ""
 jobs:
+  build:
+    name: Build and verify Android APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      apk_bundle: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Locate project
+        run: 'if test -f Marqicci/gradlew; then echo "BOOK_DIR=Marqicci" >> "$GITHUB_ENV"; else echo "BOOK_DIR=." >> "$GITHUB_ENV"; fi'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android build platform
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0"'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Assemble debug and instrumentation APKs
+        run: cd "$BOOK_DIR" && bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview
+      - name: Verify all signatures and record the exact binaries for the device matrix
+        run: |
+          cd "$BOOK_DIR/app/build/outputs/apk"
+          files=(debug/app-debug.apk androidTest/debug/app-debug-androidTest.apk preview/app-preview.apk)
+          for file in "${files[@]}"; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$file"
+          done
+          sha256sum "${files[@]}" | tee SHA256SUMS
+      - name: Share the signed APKs across cold boots
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: device-inputs-${{ github.run_attempt }}
+          path: |
+            ${{ env.BOOK_DIR }}/app/build/outputs/apk/SHA256SUMS
+            ${{ env.BOOK_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+            ${{ env.BOOK_DIR }}/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            ${{ env.BOOK_DIR }}/app/build/outputs/apk/preview/app-preview.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ env.BOOK_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ env.BOOK_DIR }}/app/build/outputs/apk/preview/app-preview.apk
+          archive: false
+          if-no-files-found: error
   android:
+    needs: build
     name: Android API ${{ matrix.api }} · sample ${{ matrix.sample }}
     strategy:
       fail-fast: false
@@ -42,28 +93,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Install Android build platform
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0"'
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - name: Assemble debug and instrumentation APKs
-        run: cd "$BOOK_DIR" && bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assemblePreview
-      - name: Verify APK signature
-        run: |
-          for variant in debug preview; do
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$BOOK_DIR/app/build/outputs/apk/$variant/app-$variant.apk"
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.api == 35 && matrix.sample == 1
+      - name: Download this build's device inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: ${{ env.BOOK_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.api == 35 && matrix.sample == 1
-        with:
-          path: ${{ env.BOOK_DIR }}/app/build/outputs/apk/preview/app-preview.apk
-          archive: false
-          if-no-files-found: error
+          artifact-ids: ${{ needs.build.outputs.apk_bundle }}
+          merge-multiple: true
+          path: ${{ env.BOOK_DIR }}/app/build/outputs/apk
+          digest-mismatch: error
+      - name: Verify APKs before boot
+        run: cd "$BOOK_DIR/app/build/outputs/apk" && sha256sum --strict --check SHA256SUMS
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

@@ -1,5 +1,6 @@
 package ma.marqicci.daybook
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,7 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontFamily
@@ -108,13 +110,17 @@ fun registrySummary(step: JSONObject): String {
     val report=response
     LaunchedEffect(report) { scroll.scrollTo(0) }
     Sheet("Research",close,closeLabel="Close",scroll=scroll) {
-        val focus=LocalFocusManager.current
+        val readingListFocus=remember { FocusRequester() }
         val keyboard=LocalSoftwareKeyboardController.current
         fun finishTyping() {
+            // Clearing focus alone can put it back on the first input on Oreo.
+            // Keep a non-editable target in the dialog across result changes.
+            readingListFocus.requestFocus()
             keyboard?.hide()
-            focus.clearFocus()
         }
-        Eyebrow("Reading list · $date",leaf)
+        Box(Modifier.focusRequester(readingListFocus).focusable()) {
+            Eyebrow("Reading list · $date",leaf)
+        }
         if(report==null) {
             OutlinedTextField(value=topic,onValueChange={if(it.length<=200){topic=it;reset()}},
                 enabled=!running, modifier=Modifier.fillMaxWidth(),label={Text("Topic or author")},

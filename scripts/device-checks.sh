@@ -31,7 +31,16 @@ diagnose() {
   if [[ "$stage" != realServerRecoversPendingChanges ]]; then
     probe logcat -d -t 400 -s AndroidRuntime:E ActivityManager:E Watchdog:E TestRunner:E > "$dest-logcat.txt" || true
   fi
-  probe exec-out screencap -p > "$dest-screen.png" || true
+  # Prefer the original failure while the activity was still open. A crash
+  # or early setup failure may leave only the post-instrumentation screen.
+  if [[ "${1:-}" == assertion ]] &&
+      probe exec-out run-as "$package" cat "cache/failure-$stage.png" > "$dest-failure.part" &&
+      [[ -s "$dest-failure.part" ]] &&
+      python scripts/screen_checks.py validate "$dest-failure.part"; then
+    mv "$dest-failure.part" "$dest-failure.png"
+  else
+    probe exec-out screencap -p > "$dest-after-exit.png" || true
+  fi
 }
 finish() {
   local rc=$?
@@ -106,7 +115,7 @@ run_case() {
   if [[ "$status" == FAIL ]]; then
     echo "Instrumentation $name failed (adb exit $result)"
     failed=1
-    diagnose
+    if ((result == 0)); then diagnose assertion; else diagnose; fi
     if [[ "$name" == verifyOfflineTransports ]] || (( result != 0 )) ||
         grep -q 'OFFLINE_PRECONDITION' <<< "$output" || [[ "$(probe get-state)" != device ]]; then
       echo "Device or offline precondition failed. Stopping the suite."

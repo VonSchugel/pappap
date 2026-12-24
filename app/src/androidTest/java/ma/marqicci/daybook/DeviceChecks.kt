@@ -311,8 +311,10 @@ class DeviceChecks {
             ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
             ui.onNodeWithText("12°C").assertExists()
             ui.onNodeWithText("Rain 42%").assertExists()
-            ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().performClick()
-            ui.waitUntil(20000){ui.onAllNodesWithText("Refresh failed. Showing the saved forecast.").fetchSemanticsNodes().isNotEmpty()}
+            Assert.assertNull(ctx.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork)
+            ui.onNodeWithText("Offline. Showing the saved forecast.").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().assertIsDisplayed().performClick()
+            ui.onNodeWithText("Offline. Showing the saved forecast.").assertExists()
             ui.onNodeWithText("12°C").assertExists()
             Assert.assertEquals(cache.body,b.get("forecast",day.toString(),zone))
         } finally { b.edit(puts=previous,removals=b.rows("display")+cache);b.flush() }

@@ -1,6 +1,7 @@
 package ma.marqicci.daybook
 
 import android.animation.ValueAnimator
+import android.net.ConnectivityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -150,6 +151,13 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
         val blockedUntil = b.connection.getLong("forecast.retryAt",0L)
         if (blockedUntil > Instant.now().epochSecond) {
             error = forecastWaitMessage(blockedUntil,zone)
+            return@LaunchedEffect
+        }
+        // A direct lookup requires a network. Avoid waiting for DNS while offline.
+        val network = b.ctx.getSystemService(ConnectivityManager::class.java)
+        if (network != null && network.activeNetwork == null) {
+            error = if (useCache) "Offline. Showing the saved forecast."
+                else "Offline. Reconnect to download the forecast."
             return@LaunchedEffect
         }
         loading = true

@@ -57,6 +57,12 @@ if [ "$api_level" -eq 26 ]; then
       run_adb shell ip link set "$interface" down
     fi
   done
+elif [ "$api_level" -ge 30 ]; then
+  # The virtual modem can register after "svc data disable" during boot.
+  # Keep airplane mode enabled and simulate loss of cellular service.
+  run_adb shell cmd connectivity airplane-mode enable
+  run_adb emu gsm data unregistered
+  run_adb shell cmd connectivity airplane-mode
 fi
 for radio in wifi data; do
   echo "Disabling $radio on the test emulator"
@@ -69,6 +75,8 @@ run_case verifyOfflineTransports
 if ((failed)); then
   run_adb shell dumpsys connectivity | head -100 || true
   run_adb shell ip link show || true
+  echo "Offline precondition failed. Stopping before the offline scenarios."
+  exit 1
 fi
 mkdir -p build/ui-review
 run_case captureScreens

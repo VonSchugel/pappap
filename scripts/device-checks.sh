@@ -7,13 +7,27 @@ api_level=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 if [ "$api_level" -ge 33 ]; then
   adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 fi
+# Keep the disposable emulator awake during separate instrumentation launches.
+# Preserve the Pixel 6 viewport in dp while reducing software rendering work.
+adb shell svc power stayon true
+if [ "$api_level" -eq 35 ]; then
+  adb shell wm size 720x1600
+  adb shell wm density 280
+fi
+adb shell settings put global animator_duration_scale 0
 failed=0
 run_case() {
-  local output
+  local output result
   echo "Running $1"
-  output=$(adb shell am instrument -w -e class "$package.DeviceChecks#$1" "${@:2}" "$package.test/androidx.test.runner.AndroidJUnitRunner")
-  echo "$output"
-  if ! grep -Fq 'OK (1 test)' <<< "$output"; then
+  result=0
+  output=$(adb shell am instrument -w -e class "$package.DeviceChecks#$1" "${@:2}" "$package.test/androidx.test.runner.AndroidJUnitRunner" 2>&1) || result=$?
+  printf '%s\n' "$output"
+  if (( result != 0 )) || ! grep -Fq 'OK (1 test)' <<< "$output"; then
+    echo "Instrumentation $1 failed (adb exit $result)"
+    adb get-state || true
+    if [[ "$1" != realServerRecoversPendingChanges ]]; then
+      adb logcat -d -t 300 -s AndroidRuntime:E ActivityManager:E Watchdog:E TestRunner:E | tail -60 || true
+    fi
     failed=1
   fi
 }
@@ -62,6 +76,9 @@ run_case forecastInputCoverage
 run_case thresholdJumpsAndLegacyDaylight
 adb exec-out run-as "$package" cat cache/ui-rain.png > build/ui-review/rain.png
 run_case notebookHistoryAndSavedResearch
+for screen in reference week; do
+  adb exec-out run-as "$package" cat "cache/ui-$screen.png" > "build/ui-review/$screen.png"
+done
 adb shell settings put global animator_duration_scale 1
 adb shell am force-stop "$package"
 run_case forecastPlaybackAndPause

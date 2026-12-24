@@ -373,12 +373,15 @@ class DeviceChecks {
             ui.onNodeWithText("Add to entry").performScrollTo().assertIsDisplayed().performClick()
             ui.waitUntil(5000) { b.get("reference",date.toString(),id).isNotBlank() && b.saved.value>=b.queued }
             ui.onNodeWithText("In entry").assertExists().assertIsNotEnabled()
+            capture("reference",dialog=true)
             ui.onNodeWithText("Close").performClick()
             ui.onNodeWithText("Reading list").performScrollTo()
             Assert.assertTrue(b.markdown(date.toString()).contains("https://doi.org/10.1234/demo"))
             ui.onNodeWithContentDescription(nice(other,"EEEE, MMMM d")+", 3 words, 1 reference, 0 questions")
                 .performScrollTo().performClick()
             ui.onNodeWithText("Measure motor torque").assertExists()
+            ui.onNodeWithText("Research").performScrollTo()
+            capture("week")
         } finally {
             b.edit(before,rows+b.rows("reference",date.toString()).filter {it.item==id})
             b.flush()

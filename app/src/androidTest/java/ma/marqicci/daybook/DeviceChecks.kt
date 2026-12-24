@@ -255,11 +255,14 @@ class DeviceChecks {
             ui.onNodeWithText("Section 4 of 4").assertExists()
             ui.onNodeWithText("What remains unresolved").performScrollTo().performTextReplacement(note)
             ui.waitUntil(5000){b.get("draft",day,"unresolved")==note}
-            if(ui.onAllNodesWithTag("nav-0").fetchSemanticsNodes().isEmpty()) {
-                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
-                    .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            // The button already clears focus. A separate asynchronous system Back
+            // can arrive after the IME closes and leave the journal instead.
+            ui.onNodeWithText("All sections").performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick) { click -> Assert.assertTrue(click()) }
+            ui.waitUntil(5000) {
+                ui.onAllNodesWithTag("nav-0").fetchSemanticsNodes().isNotEmpty() &&
+                    ui.onAllNodesWithText("Focus writing").fetchSemanticsNodes().isNotEmpty()
             }
-            ui.onNodeWithText("All sections").performScrollTo().performClick()
             ui.onNodeWithText("Focus writing").performScrollTo().performClick()
             ui.onNodeWithText("Section 4 of 4").assertExists()
             ui.onNodeWithText("Section 4 of 4").performClick()

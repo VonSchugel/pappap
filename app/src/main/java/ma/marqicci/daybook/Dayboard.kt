@@ -35,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 import org.threeten.bp.*
 import kotlin.math.abs
@@ -128,7 +129,15 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
     val canDownload = day >= today && day <= today.plusDays(6)
     val date = day.toString()
     val saved = b.get("forecast", date, zone.id)
-    val cache = remember(saved) { saved.takeIf { it.isNotBlank() }?.let { JSONObject(it) } }
+    // A damaged cache must not make Today inaccessible. Keep the original row
+    // until the provider returns a validated replacement for this day and zone.
+    val cache = remember(direct, saved) {
+        if (!direct || saved.isBlank()) null else try {
+            JSONObject(saved)
+        } catch (_: JSONException) {
+            null
+        }
+    }
     val reportJson = report?.toString()
     val downloaded = remember(direct, saved, day) {
         if (direct) cache?.optJSONObject("hourly")?.let { forecastHours(it, day) }.orEmpty() else emptyList()
@@ -147,7 +156,7 @@ val LocalDisplay = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
     LaunchedEffect(direct, day, zone, refresh, canDownload) {
         if (!direct || !canDownload) return@LaunchedEffect
         val updated = runCatching { Instant.parse(cache?.optString("updated")) }.getOrNull()
-        if (refresh == 0 && updated != null && updated.isAfter(Instant.now().minusSeconds(10800))) return@LaunchedEffect
+        if (refresh == 0 && useCache && updated != null && updated.isAfter(Instant.now().minusSeconds(10800))) return@LaunchedEffect
         val blockedUntil = b.connection.getLong("forecast.retryAt",0L)
         if (blockedUntil > Instant.now().epochSecond) {
             error = forecastWaitMessage(blockedUntil,zone)

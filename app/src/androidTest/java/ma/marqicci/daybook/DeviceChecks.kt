@@ -2,7 +2,10 @@ package ma.marqicci.daybook
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.SystemClock
 import android.app.NotificationManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
@@ -12,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.graphics.asAndroidBitmap
 import org.junit.*
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.threeten.bp.*
 import org.json.JSONObject
@@ -21,13 +25,39 @@ import org.threeten.bp.format.TextStyle
 @RunWith(AndroidJUnit4::class)
 class DeviceChecks {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+    @get:Rule val testName=TestName()
     val ctx:Context get()=ApplicationProvider.getApplicationContext()
     val sample="An offline premise survives an Android process restart."
     fun openJournal(){ui.waitUntil(10000){ctx.book.ready.value};ui.onNodeWithText("Continue journal",substring=true).performClick()}
 
+    private val requireOffline get()=androidx.test.platform.app.InstrumentationRegistry
+        .getArguments().getString("requireOffline")=="true"
+
+    private fun assertOffline(phase:String){
+        val network=ctx.getSystemService(ConnectivityManager::class.java)
+        Assert.assertNull("OFFLINE_PRECONDITION: unexpected network $phase ${testName.methodName}",network.activeNetwork)
+    }
+
+    @Before fun checkStart(){
+        if(requireOffline && testName.methodName!="verifyOfflineTransports") assertOffline("before")
+        ui.waitUntil(10000){ctx.book.ready.value}
+    }
+
+    @After fun checkEnd(){
+        if(requireOffline) assertOffline("after")
+        Assert.assertEquals("Device persistence error","",ctx.book.error.value)
+    }
+
     @Test fun verifyOfflineTransports(){
-        val network=ctx.getSystemService(android.net.ConnectivityManager::class.java)
-        ui.waitUntil(15000){network.activeNetwork==null}
+        val network=ctx.getSystemService(ConnectivityManager::class.java)
+        // A single null sample during modem registration does not establish isolation.
+        var offlineSince:Long?=null
+        ui.waitUntil(15000){
+            val now=SystemClock.elapsedRealtime()
+            offlineSince=if(network.activeNetwork==null) offlineSince ?: now else null
+            now-(offlineSince ?: now)>=2000L
+        }
+        assertOffline("after radio setup for")
     }
 
     @Test fun writeOffline(){
@@ -170,6 +200,11 @@ class DeviceChecks {
 
     @Test fun largerDarkToday(){
         ui.waitUntil(10000){ctx.book.ready.value}
+        ui.waitUntil(5000){
+            val config=ui.activity.resources.configuration
+            (config.uiMode and Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES &&
+                kotlin.math.abs(config.fontScale-1.5f)<0.01f
+        }
         ui.onNodeWithText("Continue journal").assertIsDisplayed()
         ui.onNodeWithTag("nav-3").assertIsDisplayed()
         capture("dark-large")
@@ -279,6 +314,48 @@ class DeviceChecks {
         }
     }
 
+    private fun assertPersisted(page:Page){
+        val b=ctx.book
+        ui.waitUntil(5000){b.saved.value>=b.queued || b.error.value.isNotEmpty()}
+        Assert.assertEquals("Device persistence error","",b.error.value)
+        Assert.assertEquals(page.body,b.get(page.shelf,page.day,page.item))
+        Assert.assertEquals(page,b.db.pages().all().single {
+            it.shelf==page.shelf && it.day==page.day && it.item==page.item
+        })
+    }
+
+    @Test fun invalidForecastCacheSurvivesOffline(){
+        val b=ctx.book
+        val day=today(b.prefs())
+        val zone=b.prefs().getString("zone")
+        val direct=Page("display","",DisplayOption.Direct.name,"true")
+        val row=Page("forecast",day.toString(),zone,"")
+        val before=b.rows("display","").filter { it.item==direct.item } +
+            b.rows("forecast",row.day).filter { it.item==zone }
+        val wrongDay=JSONObject().put("updated",Instant.now().toString()).put("hourly",
+            JSONObject("""{"time":["${day.minusDays(1)}T06:00"],"temperature_2m":[37]}"""))
+        val offline="Offline. Reconnect to download the forecast."
+        try {
+            for(body in listOf("{broken",wrongDay.toString())){
+                val invalid=row.copy(body=body)
+                b.edit(puts=listOf(invalid,direct.copy(body="false")))
+                ui.waitUntil(5000){
+                    ui.onAllNodesWithText("Illustrative demo forecast").fetchSemanticsNodes().size==1
+                }
+                ui.onNodeWithText(offline).assertDoesNotExist()
+                assertOffline("before enabling direct forecasts in")
+                b.edit(puts=listOf(direct))
+                // Automatic refresh must run despite the recent timestamp on the wrong day.
+                ui.waitUntil(5000){ui.onAllNodesWithText(offline).fetchSemanticsNodes().size==1}
+                ui.onNodeWithText(offline).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText("Illustrative demo forecast").assertDoesNotExist()
+                ui.onNodeWithText("37°C").assertDoesNotExist()
+                ui.onNodeWithText("Offline. Showing the saved forecast.").assertDoesNotExist()
+                assertPersisted(invalid)
+            }
+        } finally { b.edit(puts=before,removals=listOf(row,direct));b.flush() }
+    }
+
     @Test fun customizeAndReadCachedForecast(){
         val b=ctx.book
         ui.waitUntil(10000){b.ready.value}
@@ -314,12 +391,13 @@ class DeviceChecks {
             ui.onNodeWithContentDescription("Next hour").performScrollTo().performClick()
             ui.onNodeWithText("12°C").assertExists()
             ui.onNodeWithText("Rain 42%").assertExists()
-            Assert.assertNull(ctx.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork)
+            assertOffline("before refreshing the cache in")
             ui.onNodeWithText("Offline. Showing the saved forecast.").assertDoesNotExist()
             ui.onNodeWithContentDescription("Refresh forecast").performScrollTo().assertIsDisplayed().performClick()
             ui.onNodeWithText("Offline. Showing the saved forecast.").assertExists()
             ui.onNodeWithText("12°C").assertExists()
             Assert.assertEquals(cache.body,b.get("forecast",day.toString(),zone))
+            assertPersisted(cache)
         } finally { b.edit(puts=previous,removals=b.rows("display")+cache);b.flush() }
     }
 
@@ -364,6 +442,29 @@ class DeviceChecks {
         capture("rain")
     }
 
+    private fun enterResearchQuery(query:String){
+        val input=hasAnyAncestor(isDialog()) and hasText("Topic or author") and hasSetTextAction()
+        val field=ui.onNode(input)
+        // Text replacement and the IME action are separate operations. Confirm
+        // the dialog has consumed the edit before asking it to finish typing.
+        field.performTextReplacement(query)
+        ui.waitUntil(5000){ui.onAllNodes(input and hasText(query)).fetchSemanticsNodes().size==1}
+        field.performImeAction()
+        ui.waitUntil(5000){ui.onAllNodes(input and isFocused()).fetchSemanticsNodes().isEmpty()}
+        field.assertIsNotFocused()
+    }
+
+    private fun assertSavedResult(day:String,ref:JSONObject){
+        val title=hasAnyAncestor(isDialog()) and hasText(ref.getString("title"))
+        val saved=hasAnyAncestor(isDialog()) and hasText("In entry")
+        ui.waitUntil(5000){ui.onAllNodes(saved).fetchSemanticsNodes().size==1}
+        ui.onAllNodes(title).assertCountEquals(1)
+        ui.onNode(saved).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        val row=ctx.book.rows("reference",day).single { it.item==referenceKey(ref) }
+        Assert.assertEquals(ref.getString("url"),JSONObject(row.body).getString("url"))
+        assertPersisted(row)
+    }
+
     @Test fun notebookHistoryAndSavedResearch(){
         val b=ctx.book
         ui.waitUntil(10000){b.ready.value}
@@ -385,13 +486,12 @@ class DeviceChecks {
             Assert.assertEquals(1,weekDates(date).first().dayOfWeek.value)
             openJournal()
             ui.onNodeWithText("Research").performScrollTo().performClick()
-            val field=ui.onNodeWithText("Topic or author")
-            field.performTextReplacement("motor")
-            field.performImeAction()
+            enterResearchQuery("motor")
             ui.waitForIdle()
-            ui.onNodeWithText("Add to entry").performScrollTo().assertIsDisplayed().performClick()
+            ui.onNode(hasAnyAncestor(isDialog()) and hasText("Add to entry")).performScrollTo().assertIsDisplayed().performClick()
             ui.waitUntil(5000) { b.get("reference",date.toString(),id).isNotBlank() && b.saved.value>=b.queued }
             ui.onNodeWithText("In entry").assertExists().assertIsNotEnabled()
+            assertSavedResult(date.toString(),item)
             capture("reference",dialog=true)
             ui.onNodeWithText("Close").performClick()
             ui.onNodeWithText("Reading list").performScrollTo()
@@ -454,8 +554,8 @@ class DeviceChecks {
     }
 
     @Test fun resumeEditionAfterRestart(){
-        val d=today(ctx.book.prefs()).toString()
         ui.waitUntil(10000){ctx.book.ready.value}
+        val d=today(ctx.book.prefs()).toString()
         ui.onNodeWithTag("nav-2").performClick()
         ui.onNodeWithText("Robotics").performScrollTo().performClick()
         ui.onNodeWithText("Save to journal").performScrollTo()
@@ -605,17 +705,16 @@ class DeviceChecks {
             Assert.assertEquals(day,report.getString("day"))
             openJournal()
             ui.onNodeWithText("Research").performScrollTo().performClick()
-            val field=ui.onNodeWithText("Topic or author")
-            field.performTextReplacement("motor study")
-            field.performImeAction()
+            enterResearchQuery("motor study")
             ui.onNodeWithText("Search online").performScrollTo().performClick()
             ui.waitUntil(10000){ui.onAllNodesWithText("Edit search").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText("Tried a second registry.").assertExists()
-            ui.onNodeWithText("Add to entry").performScrollTo().performClick()
+            ui.onNode(hasAnyAncestor(isDialog()) and hasText("Add to entry")).performScrollTo().assertIsDisplayed().performClick()
             val id=referenceKey(source)
             ui.waitUntil(5000){b.get("reference",day,id).isNotBlank() && b.saved.value>=b.queued}
             ui.onAllNodes(hasAnyAncestor(isDialog()) and hasText("Motor study fixture")).assertCountEquals(1)
             ui.onNodeWithText("In entry").assertIsNotEnabled()
+            assertSavedResult(day,source)
             capture("lookup",dialog=true)
             ui.onNodeWithText("Edit search").performScrollTo().performClick()
             ui.onNodeWithText("motor study").assertExists()
